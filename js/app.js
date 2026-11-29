@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -451,20 +451,16 @@ function viewShortcut() {
     <a class="back" href="#/more">‹ Mehr</a>
     <h1>Kurzbefehle einrichten</h1>
     <h2 class="section">1. Schritte übernehmen</h2>
-    <p class="muted">Ein Kurzbefehl liest deine Schritte der letzten 7 Tage aus Apple Health und kopiert sie. Die App übernimmt sie dann mit einem Tipp. Einmal einrichten, danach: Kurzbefehl antippen → App öffnen → „Schritte vom iPhone übernehmen“.</p>
+    <p class="muted">Ein kleiner Kurzbefehl mit nur 3 Aktionen kopiert deine heutigen Schritte. Die App übernimmt sie mit einem Tipp.</p>
     <ol class="steps">
-      <li>Öffne die App <strong>Kurzbefehle</strong>, Tab <strong>Kurzbefehle</strong>, oben rechts <strong>+</strong>. Nenne ihn oben <strong>„Schritte für Fitness“</strong>.</li>
-      <li>Füge <strong>Health-Messungen suchen</strong> hinzu. Typ: <strong>Schritte</strong>. Tippe auf <strong>Filter hinzufügen</strong>: <strong>Startdatum</strong> <strong>ist in den letzten</strong> <strong>7 Tage</strong>. Stelle <strong>Gruppieren nach</strong> auf <strong>Tag</strong>.</li>
-      <li>Füge <strong>Wiederholen mit jedem Objekt</strong> hinzu (es nimmt automatisch die Health-Messungen).</li>
-      <li>Ziehe eine Aktion <strong>Text</strong> zwischen „Wiederholen“ und „Ende“. Schreibe hinein:<br>
-        <em>Wiederholungsobjekt</em> → tippe es an und wähle <strong>Startdatum</strong>, dann ein Semikolon <strong>;</strong>, dann nochmal <em>Wiederholungsobjekt</em> → <strong>Wert</strong>.<br>
-        Ergebnis sieht so aus: <code>Startdatum;Wert</code></li>
-      <li>Unter <strong>Ende Wiederholen</strong>: Füge <strong>Text kombinieren</strong> hinzu (mit <em>Wiederholungsergebnisse</em>) und wähle <strong>Neue Zeile</strong>.</li>
-      <li>Füge <strong>In Zwischenablage kopieren</strong> hinzu. Fertig.</li>
-      <li>Optional: Tippe unten auf ⓘ → <strong>Zum Home-Bildschirm</strong>, damit der Kurzbefehl neben der Fitness-App liegt.</li>
-      <li>Test: Kurzbefehl ausführen (beim ersten Mal Health-Zugriff erlauben), Fitness-App öffnen, <strong>Home → „Schritte vom iPhone übernehmen“</strong>, iOS fragt <strong>„Einsetzen“</strong> → erlauben. Die App zeigt die Tage zur Bestätigung.</li>
+      <li>Öffne die App <strong>Kurzbefehle</strong>. Unten Tab <strong>Kurzbefehle</strong>, oben rechts <strong>+</strong>.</li>
+      <li>Tippe unten ins Suchfeld <strong>„Aktion suchen“</strong>, tippe <strong>Health</strong> und wähle <strong>Health-Messungen suchen</strong>. Tippe im blauen Text auf den Typ und wähle <strong>Schritte</strong>. Steht dort noch kein „Startdatum ist heute“, tippe auf <strong>Filter hinzufügen</strong> und stelle <strong>Startdatum – ist heute</strong> ein.</li>
+      <li>Suche wieder unten: <strong>Statistik</strong> → wähle <strong>Statistik berechnen</strong> und stelle <strong>Summe</strong> ein.</li>
+      <li>Suche: <strong>Zwischenablage</strong> → wähle <strong>In Zwischenablage kopieren</strong>.</li>
+      <li>Oben auf den Namen tippen → <strong>Umbenennen</strong> → „Schritte heute“. Dann <strong>Fertig</strong>.</li>
     </ol>
-    <p class="muted small">Falls die App nichts erkennt, erscheint ein Feld zum manuellen Einfügen. Schick mir dann, was dort steht.</p>
+    <p class="muted"><strong>So nutzt du es:</strong> Kurzbefehl „Schritte heute“ antippen (beim ersten Mal Health-Zugriff erlauben) → Fitness-App öffnen → <strong>Home → „Schritte vom iPhone übernehmen“</strong> → bei der Frage von iOS <strong>„Einsetzen“</strong> erlauben.</p>
+    <p class="muted small">Tipp: Lege den Kurzbefehl als Widget oder Icon neben die Fitness-App (im Kurzbefehl unten auf ⓘ → Zum Home-Bildschirm). Am besten abends ausführen, dann stimmt die Tageszahl. Vergangene Tage trägst du im Kalender von Hand ein.</p>
     <h2 class="section">2. Erinnerung um 20 Uhr</h2>
     <p class="muted">Die Kurzbefehle-App prüft jeden Abend deine Schritte aus Apple Health und meldet sich nur, wenn du unter ${fmtNum(goal)} liegst. Das richtest du einmal ein, es braucht kein Internet.</p>
     <ol class="steps">
@@ -799,6 +795,13 @@ function parseStepsLine(line) {
 }
 
 function parseSteps(text) {
+  // Einfacher Kurzbefehl: nur eine Zahl (z. B. „5234“ oder „5.234“) = Schritte von heute
+  const only = text.trim().match(/^(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)(\s*Schritte)?$/i);
+  if (only) {
+    const raw = /^\d{1,3}([.,]\d{3})+$/.test(only[1]) ? only[1].replace(/[.,]/g, '') : only[1].replace(',', '.');
+    const steps = Math.round(Number(raw));
+    return Number.isFinite(steps) && steps <= 200000 ? [{ date: todayKey(), steps }] : [];
+  }
   const byDate = new Map();
   for (const line of text.split(/\r?\n/)) {
     const r = line.trim() && parseStepsLine(line.trim());
