@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const MUSCLE_GROUPS = ['Beine', 'Rücken', 'Brust', 'Bizeps', 'Trizeps', 'Schultern', 'Core'];
 // Frühere Muskelgruppen werden beim Laden umgestellt (Wunsch vom 29.11.2026: Po gehört zu Beine).
 const OLD_GROUPS = { Po: 'Beine', Bauch: 'Core', Ganzkörper: 'Core', Sonstiges: 'Core' };
@@ -16,14 +16,14 @@ const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 
 // ---------- Zustand ----------
 // Alle Daten liegen zusätzlich im Speicher; jede Änderung wird sofort in IndexedDB geschrieben.
-const S = { exercises: [], workouts: [], sets: [], dailyValues: [], templates: [], meals: [], foods: [], settings: {} };
+const S = { exercises: [], workouts: [], sets: [], dailyValues: [], templates: [], meals: [], foods: [], savedMeals: [], settings: {} };
 // Name des Kurzbefehls, den der Button „Schritte vom iPhone holen“ startet.
 const SHORTCUT_NAME = 'Schritte Monat';
 
-const ui = { picker: null, startSheet: false, pasteBox: false, month: null, stepDetails: false, addMode: null, foodPick: null };
+const ui = { picker: null, startSheet: false, pasteBox: false, month: null, stepDetails: false, addMode: null, foodPick: null, mealPick: null };
 
 async function load() {
-  for (const store of ['exercises', 'workouts', 'sets', 'dailyValues', 'templates', 'meals', 'foods']) {
+  for (const store of ['exercises', 'workouts', 'sets', 'dailyValues', 'templates', 'meals', 'foods', 'savedMeals']) {
     S[store] = await db.getAll(store);
   }
   S.settings = {};
@@ -165,6 +165,7 @@ const ICONS = {
   table: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M10 10v9"/>',
   play: '<path d="M8 5.5v13l10-6.5z"/>',
   food: '<path d="M7 3v18M4.5 3v5a2.5 2.5 0 0 0 5 0V3"/><path d="M17.5 21V3c-2 1-3.5 3.5-3.5 7v3h3.5"/>',
+  bookmark: '<path d="M6.5 4h11v16.5L12 16.5l-5.5 4z"/>',
   list: '<path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
   pencil: '<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>',
   alert: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/>',
@@ -835,6 +836,8 @@ function viewNutrition(date) {
       <div class="list">
         <a class="item" href="#/foods">${icoBox('list')}<div class="grow">Meine Lebensmittel
           <span class="sub">${S.foods.length ? `${S.foods.length} gespeichert` : 'Werte pro 100 g für schnelles Eintragen'}</span></div>${CHEV}</a>
+        <a class="item" href="#/savedmeals">${icoBox('bookmark')}<div class="grow">Meine Mahlzeiten
+          <span class="sub">${S.savedMeals.length ? `${S.savedMeals.length} gespeichert` : 'Ganze Mahlzeiten mit einem Tipp eintragen'}</span></div>${CHEV}</a>
       </div>
     </section>`;
 }
@@ -864,6 +867,7 @@ function viewMeal(id) {
     <div class="footer-actions">
       ${m.items.length ? `<a class="btn primary" href="#/nutrition/${m.date}">Fertig</a>`
         : `<a class="btn primary" href="#/add/${m.id}">+ Lebensmittel hinzufügen</a>`}
+      ${m.items.length ? `<button class="btn text" data-action="save-meal-template" data-m="${m.id}">${icon('bookmark')}Mahlzeit für später speichern</button>` : ''}
       <button class="btn text danger" data-action="delete-meal" data-m="${m.id}">Mahlzeit löschen</button>
     </div>`;
 }
@@ -882,27 +886,109 @@ function macroFields(withGrams, v = {}) {
 function viewAddFood(mealId) {
   const m = byId('meals', mealId);
   if (!m) return notFound();
-  const mode = ui.addMode || (S.foods.length ? 'list' : 'manual');
+  const tabs = [['foods', 'Lebensmittel'], ['meals', 'Mahlzeiten'], ['manual', 'Eingeben']];
+  let mode = ui.addMode || S.settings.addMode;
+  if (!tabs.some(([k]) => k === mode)) mode = S.foods.length ? 'foods' : 'manual';
   return `
     <a class="back" href="#/meal/${m.id}">‹ Mahlzeit ${mealNumber(m)}</a>
     <h1>Hinzufügen</h1>
-    <div class="segmented">
-      <button class="${mode === 'list' ? 'on' : ''}" data-action="add-mode" data-mode="list">Meine Lebensmittel</button>
-      <button class="${mode === 'manual' ? 'on' : ''}" data-action="add-mode" data-mode="manual">Selbst eingeben</button>
+    <div class="segmented three">${tabs.map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-action="add-mode" data-mode="${k}">${l}</button>`).join('')}</div>
+    ${mode === 'foods' ? foodListPanel(m) : mode === 'meals' ? savedMealPanel(m) : manualPanel(m)}`;
+}
+
+// Selbst eingeben: Werte gelten entweder für die gegessene Menge oder pro 100 g (wie auf der Verpackung).
+function manualPanel(m) {
+  const basis = S.settings.manualBasis === '100g' ? '100g' : 'portion';
+  return `<div id="manual" data-basis="${basis}">
+    <div class="list">
+      <div class="field"><label for="n-name">Name</label><input id="n-name" class="wide" type="text" placeholder="z. B. Müsli" autocomplete="off"></div>
     </div>
-    ${mode === 'list' ? foodListPanel(m) : `
-      ${macroFields(true)}
-      <p class="note" id="n-kcal">= 0 kcal</p>
-      <label class="check-row"><input id="n-save" type="checkbox">
-        <span>In „Meine Lebensmittel“ speichern<span class="sub">Braucht die Menge – gespeichert wird pro 100 g</span></span></label>
-      <button class="btn primary" data-action="add-manual-food" data-m="${m.id}">Hinzufügen</button>
-      <p class="note">Trag die Werte für die Menge ein, die du gegessen hast. Die Kalorien rechnet die App selbst aus.</p>`}`;
+    <div class="basis">
+      <span class="sub">Nährwerte gelten für</span>
+      <div class="segmented small">
+        <button class="${basis === 'portion' ? 'on' : ''}" data-action="manual-basis" data-basis="portion">Gegessene Menge</button>
+        <button class="${basis === '100g' ? 'on' : ''}" data-action="manual-basis" data-basis="100g">Pro 100 g</button>
+      </div>
+    </div>
+    <div class="list">
+      ${MACROS.map((k) => `<div class="field m-${k.key}"><label for="n-${k.key}"><i class="dot"></i>${k.label}</label>
+        <input id="n-${k.key}" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span class="unit">g</span></div>`).join('')}
+      <div class="field"><label for="n-grams"><span class="only-portion">Menge</span><span class="only-100g">Davon gegessen</span></label>
+        <input id="n-grams" type="text" inputmode="decimal" placeholder="${basis === '100g' ? 'z. B. 80' : 'optional'}" autocomplete="off"><span class="unit">g</span></div>
+    </div>
+    <p class="note" id="n-kcal">${basis === '100g' ? 'Werte pro 100 g eintragen, dann die gegessene Menge' : '= 0 kcal'}</p>
+    <label class="check-row"><input id="n-save" type="checkbox">
+      <span>In „Meine Lebensmittel“ speichern<span class="sub">Braucht die Menge – gespeichert wird pro 100 g</span></span></label>
+    <button class="btn primary" data-action="add-manual-food" data-m="${m.id}">Hinzufügen</button>
+    <p class="note"><span class="only-portion">Trag die Werte für die Menge ein, die du gegessen hast.</span><span class="only-100g">Trag die Werte pro 100 g von der Verpackung ein und darunter, wie viel du gegessen hast.</span> Die Kalorien rechnet die App selbst aus.</p>
+  </div>`;
+}
+
+// Liest das Formular „Eingeben“ und rechnet auf die gegessene Menge und auf 100 g um.
+function readManual() {
+  const basis = document.getElementById('manual').dataset.basis;
+  const grams = parseNum(document.getElementById('n-grams').value);
+  const entered = {};
+  for (const k of MACROS) {
+    const v = parseNum(document.getElementById(`n-${k.key}`).value);
+    if (Number.isNaN(v) || (v != null && v < 0)) return { error: `${k.label} ungültig` };
+    entered[k.key] = round1(v ?? 0);
+  }
+  if (Number.isNaN(grams) || (grams != null && grams <= 0)) return { error: 'Menge ungültig' };
+  const withKcal = (o) => ({ ...o, kcal: kcalOf(o) });
+  if (basis === '100g') {
+    if (entered.protein + entered.carbs + entered.fat > 100) return { error: 'Pro 100 g sind höchstens 100 g Nährstoffe möglich' };
+    const per100 = withKcal(entered);
+    if (!grams) return { basis, per100, error: 'Bitte angeben, wie viel du davon gegessen hast' };
+    return { basis, grams, per100, vals: scaleFood({ per100 }, grams) };
+  }
+  const vals = withKcal(entered);
+  const per100 = grams ? withKcal({
+    protein: round1((vals.protein * 100) / grams), carbs: round1((vals.carbs * 100) / grams), fat: round1((vals.fat * 100) / grams),
+  }) : null;
+  return { basis, grams, per100, vals };
+}
+
+function updateManualPreview() {
+  const out = document.getElementById('n-kcal');
+  const r = readManual();
+  if (r.vals) out.textContent = `${previewText(r.vals)}${r.basis === '100g' ? ` (für ${fmtNum(r.grams)} g)` : ''}`;
+  else if (r.per100 && r.per100.kcal) out.textContent = `pro 100 g: ${fmtKcal(r.per100.kcal)} – jetzt die gegessene Menge eintragen`;
+  else if (r.per100) out.textContent = 'Werte pro 100 g eintragen, dann die gegessene Menge';
+  else out.textContent = r.error;
+}
+
+const scaleItems = (items, f) => items.map((i) => {
+  const v = { protein: round1(i.protein * f), carbs: round1(i.carbs * f), fat: round1(i.fat * f) };
+  return { id: uuid(), name: i.name, grams: i.grams ? round1(i.grams * f) : null, foodId: i.foodId || null, ...v, kcal: kcalOf(v) };
+});
+const savedSub = (s) => `${fmtKcal(sumMacros(s.items).kcal)} · ${esc(s.items.map((i) => i.name).join(', '))}`;
+
+function savedMealPanel(m) {
+  if (!S.savedMeals.length) {
+    return `<p class="empty">Noch keine Mahlzeiten gespeichert.</p>
+      <p class="note center">Öffne eine eingetragene Mahlzeit und tippe auf „Mahlzeit für später speichern“. Danach trägst du sie hier mit einem Tipp wieder ein.</p>`;
+  }
+  const pick = ui.mealPick && byId('savedMeals', ui.mealPick);
+  const list = [...S.savedMeals].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  return `
+    ${pick ? `<div class="panel soft">
+      ${secHead(esc(pick.name), plural(pick.items.length, 'Eintrag', 'Einträge'), '<button class="icon" data-action="meal-unpick" aria-label="Abbrechen">✕</button>')}
+      <div class="list"><div class="field"><label for="p-factor">Portion<span class="sub">1 = ganz · 0,5 = halb</span></label>
+        <input id="p-factor" type="text" inputmode="decimal" value="1" autocomplete="off"><span class="unit">×</span></div></div>
+      <p class="note" id="p-preview">${previewText(sumMacros(pick.items))}</p>
+      <button class="btn primary" data-action="add-picked-meal" data-m="${m.id}">Hinzufügen</button>
+    </div>` : ''}
+    <input id="food-search" type="search" placeholder="Suchen…" autocomplete="off">
+    <div class="list food-list">${list.map((sm) => `<button class="item${pick && pick.id === sm.id ? ' on' : ''}" data-action="pick-meal"
+        data-s="${sm.id}" data-name="${esc(sm.name.toLowerCase())}">
+      <div class="grow">${esc(sm.name)}<span class="sub clamp">${savedSub(sm)}</span></div>${CHEV}</button>`).join('')}</div>`;
 }
 
 function foodListPanel(m) {
   if (!S.foods.length) {
     return `<p class="empty">Noch keine Lebensmittel gespeichert.</p>
-      <p class="note center">Unter „Selbst eingeben“ kannst du Werte mit Menge eintragen und als Lebensmittel speichern.</p>`;
+      <p class="note center">Unter „Eingeben“ kannst du Werte eintragen und als Lebensmittel speichern – oder lege eins unter Ernährung → Meine Lebensmittel an.</p>`;
   }
   const pick = ui.foodPick && byId('foods', ui.foodPick);
   const grams = pick ? pick.lastGrams || 100 : 100;
@@ -919,6 +1005,47 @@ function foodListPanel(m) {
     <div class="list food-list">${foods.map((f) => `<button class="item${pick && pick.id === f.id ? ' on' : ''}" data-action="pick-food"
         data-f="${f.id}" data-name="${esc(f.name.toLowerCase())}">
       <div class="grow">${esc(f.name)}<span class="sub">pro 100 g · ${per100Text(f)}</span></div>${CHEV}</button>`).join('')}</div>`;
+}
+
+function viewSavedMeals() {
+  const list = [...S.savedMeals].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  return `
+    <a class="back" href="#/nutrition">‹ Ernährung</a>
+    <h1>Meine Mahlzeiten</h1>
+    <section class="sec">
+      ${secHead('Gespeichert', 'Unter „+ Mahlzeit → Mahlzeiten“ mit einem Tipp eintragen')}
+      ${list.length ? `<div class="list">${list.map((sm) => `<a class="item" href="#/savedmeal/${sm.id}">
+        <div class="grow">${esc(sm.name)}<span class="sub clamp">${savedSub(sm)}</span></div>${CHEV}</a>`).join('')}</div>`
+        : '<p class="empty">Noch keine Mahlzeiten gespeichert.</p>'}
+      <p class="note">So speicherst du eine Mahlzeit: Mahlzeit öffnen → „Mahlzeit für später speichern“.</p>
+    </section>`;
+}
+
+function viewSavedMeal(id) {
+  const sm = byId('savedMeals', id);
+  if (!sm) return notFound();
+  const t = sumMacros(sm.items);
+  return `
+    <a class="back" href="#/savedmeals">‹ Meine Mahlzeiten</a>
+    <div class="title-row">
+      <h1>${esc(sm.name)}</h1>
+      <button class="pill ghost" data-action="rename-saved-meal" data-s="${sm.id}">Umbenennen</button>
+    </div>
+    <div class="stats four">
+      <div class="stat"><strong>${fmtNum(Math.round(t.kcal))}</strong><span>kcal</span></div>
+      ${MACROS.map((k) => `<div class="stat m-${k.key}"><strong>${fmtG(t[k.key])}</strong><span><i class="dot"></i>${k.key === 'carbs' ? 'KH' : k.label}</span></div>`).join('')}
+    </div>
+    <section class="sec">
+      ${secHead('Einträge', plural(sm.items.length, 'Eintrag', 'Einträge'))}
+      ${sm.items.length ? `<div class="list">${sm.items.map((i, n) => `<div class="item">
+        <div class="grow">${esc(i.name)}<span class="sub">${i.grams ? `${fmtNum(i.grams)} g · ` : ''}${macroText(i)}</span></div>
+        <span class="kcal">${fmtNum(i.kcal)}<small> kcal</small></span>
+        <button class="icon" data-action="remove-saved-item" data-s="${sm.id}" data-n="${n}" aria-label="Eintrag entfernen">✕</button>
+      </div>`).join('')}</div>` : '<p class="empty">Keine Einträge mehr.</p>'}
+    </section>
+    <div class="footer-actions">
+      <button class="btn text danger" data-action="delete-saved-meal" data-s="${sm.id}">Gespeicherte Mahlzeit löschen</button>
+    </div>`;
 }
 
 function viewFoods() {
@@ -972,7 +1099,7 @@ function render() {
     template: () => viewTemplate(arg),
     day: () => viewDay(arg), more: viewMore, shortcut: viewShortcut,
     nutrition: () => viewNutrition(arg), meal: () => viewMeal(arg), add: () => viewAddFood(arg),
-    foods: viewFoods, fooditem: () => viewFoodItem(arg),
+    foods: viewFoods, fooditem: () => viewFoodItem(arg), savedmeals: viewSavedMeals, savedmeal: () => viewSavedMeal(arg),
   };
   const keepScroll = location.hash === lastHash;
   const y = window.scrollY;
@@ -981,7 +1108,7 @@ function render() {
   lastHash = location.hash;
 
   const tab = { exercises: 'exercises', exercise: 'exercises', template: 'exercises', more: 'more', shortcut: 'more',
-    nutrition: 'nutrition', meal: 'nutrition', add: 'nutrition', foods: 'nutrition', fooditem: 'nutrition' }[page] || 'home';
+    nutrition: 'nutrition', meal: 'nutrition', add: 'nutrition', foods: 'nutrition', fooditem: 'nutrition', savedmeals: 'nutrition', savedmeal: 'nutrition' }[page] || 'home';
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
 
   if (page === 'more') {
@@ -1040,7 +1167,65 @@ const actions = {
     await save('meals', m);
     go(`#/add/${m.id}`);
   },
-  'add-mode'(el) { ui.addMode = el.dataset.mode; ui.foodPick = null; render(); },
+  'add-mode'(el) {
+    ui.addMode = el.dataset.mode;
+    ui.foodPick = null;
+    ui.mealPick = null;
+    setSetting('addMode', el.dataset.mode);
+    render();
+  },
+  // Umschalten ohne neu zu zeichnen, damit schon getippte Werte stehen bleiben
+  'manual-basis'(el) {
+    const box = document.getElementById('manual');
+    box.dataset.basis = el.dataset.basis;
+    box.querySelectorAll('[data-action="manual-basis"]').forEach((b) => b.classList.toggle('on', b === el));
+    document.getElementById('n-grams').placeholder = el.dataset.basis === '100g' ? 'z. B. 80' : 'optional';
+    setSetting('manualBasis', el.dataset.basis);
+    updateManualPreview();
+  },
+  'pick-meal'(el) { ui.mealPick = el.dataset.s; render(); window.scrollTo(0, 0); },
+  'meal-unpick'() { ui.mealPick = null; render(); },
+  async 'add-picked-meal'(el) {
+    const m = byId('meals', el.dataset.m);
+    const sm = byId('savedMeals', ui.mealPick);
+    const f = parseNum(document.getElementById('p-factor').value);
+    if (!f || Number.isNaN(f) || f <= 0 || f > 10) return toast('Bitte eine Portion wie 1 oder 0,5 eingeben');
+    m.items.push(...scaleItems(sm.items, f));
+    await save('meals', m);
+    toast(`${sm.name} hinzugefügt`);
+    go(`#/meal/${m.id}`);
+  },
+  async 'save-meal-template'(el) {
+    const m = byId('meals', el.dataset.m);
+    const name = prompt('Name für diese Mahlzeit, z. B. Frühstück-Bowl')?.trim();
+    if (!name) return;
+    const existing = S.savedMeals.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (existing && !confirm(`„${existing.name}“ gibt es schon. Ersetzen?`)) return;
+    const sm = existing || { id: uuid(), createdAt: Date.now() };
+    Object.assign(sm, { name, items: m.items.map(({ id, ...rest }) => ({ ...rest })) });
+    await save('savedMeals', sm);
+    toast(`Als „${name}“ gespeichert`);
+  },
+  async 'rename-saved-meal'(el) {
+    const sm = byId('savedMeals', el.dataset.s);
+    const name = prompt('Neuer Name', sm.name)?.trim();
+    if (!name) return;
+    sm.name = name;
+    await save('savedMeals', sm);
+    render();
+  },
+  async 'remove-saved-item'(el) {
+    const sm = byId('savedMeals', el.dataset.s);
+    sm.items.splice(Number(el.dataset.n), 1);
+    await save('savedMeals', sm);
+    render();
+  },
+  async 'delete-saved-meal'(el) {
+    const sm = byId('savedMeals', el.dataset.s);
+    if (!confirm(`„${sm.name}“ löschen?\n\nBereits eingetragene Mahlzeiten bleiben unverändert.`)) return;
+    await remove('savedMeals', sm);
+    go('#/savedmeals');
+  },
   'pick-food'(el) { ui.foodPick = el.dataset.f; render(); window.scrollTo(0, 0); },
   'food-unpick'() { ui.foodPick = null; render(); },
   async 'add-picked-food'(el) {
@@ -1058,27 +1243,18 @@ const actions = {
   async 'add-manual-food'(el) {
     const m = byId('meals', el.dataset.m);
     const name = document.getElementById('n-name').value.trim() || 'Eintrag';
-    const grams = parseNum(document.getElementById('n-grams').value);
-    if (Number.isNaN(grams) || (grams != null && grams <= 0)) return toast('Menge ungültig');
-    const vals = {};
-    for (const k of MACROS) {
-      const v = parseNum(document.getElementById(`n-${k.key}`).value);
-      if (Number.isNaN(v) || (v != null && v < 0)) return toast(`${k.label} ungültig`);
-      vals[k.key] = round1(v ?? 0);
-    }
-    if (!vals.protein && !vals.carbs && !vals.fat) return toast('Bitte mindestens einen Wert eingeben');
+    const r = readManual();
+    if (r.error) return toast(r.error);
+    if (!r.vals.protein && !r.vals.carbs && !r.vals.fat) return toast('Bitte mindestens einen Wert eingeben');
     const keep = document.getElementById('n-save').checked;
-    if (keep && !grams) return toast('Zum Speichern bitte die Menge angeben');
+    if (keep && !r.per100) return toast('Zum Speichern bitte die Menge angeben');
     let foodId = null;
     if (keep) {
-      const k = 100 / grams;
-      const per100 = { protein: round1(vals.protein * k), carbs: round1(vals.carbs * k), fat: round1(vals.fat * k) };
-      per100.kcal = kcalOf(per100);
-      const f = { id: uuid(), name, per100, lastGrams: grams, createdAt: Date.now() };
+      const f = { id: uuid(), name, per100: r.per100, lastGrams: r.grams, createdAt: Date.now() };
       await save('foods', f);
       foodId = f.id;
     }
-    m.items.push({ id: uuid(), name, grams: grams ?? null, foodId, ...vals, kcal: kcalOf(vals) });
+    m.items.push({ id: uuid(), name, grams: r.grams ?? null, foodId, ...r.vals });
     await save('meals', m);
     toast(keep ? 'Hinzugefügt und gespeichert' : 'Hinzugefügt');
     go(`#/meal/${m.id}`);
@@ -1341,7 +1517,7 @@ const actions = {
   'export-json'() {
     const data = { app: 'fitness', schema: 1, exportedAt: new Date().toISOString(), data: {
       exercises: S.exercises, workouts: S.workouts, sets: S.sets, dailyValues: S.dailyValues, templates: S.templates,
-      meals: S.meals, foods: S.foods,
+      meals: S.meals, foods: S.foods, savedMeals: S.savedMeals,
       settings: Object.entries(S.settings).map(([key, value]) => ({ key, value })),
     } };
     shareFile(`fitness-backup-${todayKey()}.json`, JSON.stringify(data, null, 1), 'application/json')
@@ -1519,7 +1695,14 @@ document.addEventListener('input', (ev) => {
     const g = parseNum(ev.target.value);
     document.getElementById('f-preview').textContent = f && g > 0 ? previewText(scaleFood(f, g)) : '–';
   }
-  if (id === 'n-protein' || id === 'n-carbs' || id === 'n-fat') {
+  if (id === 'p-factor') {
+    const sm = byId('savedMeals', ui.mealPick);
+    const f = parseNum(ev.target.value);
+    document.getElementById('p-preview').textContent = sm && f > 0 ? previewText(sumMacros(scaleItems(sm.items, f))) : '–';
+  }
+  if (document.getElementById('manual') && ['n-protein', 'n-carbs', 'n-fat', 'n-grams'].includes(id)) {
+    updateManualPreview();
+  } else if (id === 'n-protein' || id === 'n-carbs' || id === 'n-fat') {
     const v = {};
     for (const k of MACROS) v[k.key] = parseNum(document.getElementById(`n-${k.key}`).value) || 0;
     const out = document.getElementById('n-kcal');
@@ -1551,6 +1734,7 @@ window.addEventListener('hashchange', async (ev) => {
   ui.pasteBox = false;
   ui.addMode = null;
   ui.foodPick = null;
+  ui.mealPick = null;
   // Eine Mahlzeit ohne Einträge verschwindet, sobald man sie verlässt.
   for (const m of S.meals.filter((x) => !x.items.length && !location.hash.includes(x.id))) await remove('meals', m);
   const left = new URL(ev.oldURL).hash.match(/^#\/workout\/(.+)$/);

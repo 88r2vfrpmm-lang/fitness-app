@@ -1,9 +1,9 @@
 // Kleiner Wrapper um IndexedDB, den lokalen Speicher im Browser.
 // Schema-Version erhöhen und in onupgradeneeded migrieren, wenn sich das Datenmodell ändert.
 const DB_NAME = 'fitness';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
-export const STORES = ['exercises', 'workouts', 'sets', 'dailyValues', 'settings', 'templates', 'meals', 'foods'];
+export const STORES = ['exercises', 'workouts', 'sets', 'dailyValues', 'settings', 'templates', 'meals', 'foods', 'savedMeals'];
 
 let dbPromise;
 
@@ -30,6 +30,10 @@ function openDb() {
           // Ernährung: Mahlzeiten (mit Einträgen) und „Meine Lebensmittel“ (Werte pro 100 g)
           db.createObjectStore('meals', { keyPath: 'id' }).createIndex('date', 'date');
           db.createObjectStore('foods', { keyPath: 'id' });
+        }
+        if (e.oldVersion < 4) {
+          // Gespeicherte Mahlzeiten zum schnellen Wiedereintragen
+          db.createObjectStore('savedMeals', { keyPath: 'id' });
         }
       };
       req.onsuccess = () => {

@@ -210,6 +210,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--card); border-radius: var(--r-m); margin-bottom: var(--s5); }
 .segmented button { min-height: 36px; border: 0; border-radius: var(--r-s); background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .segmented button.on { background: var(--line); color: var(--text); }
+.segmented.three { grid-template-columns: repeat(3, 1fr); }
+.segmented.small { margin: 0; padding: 3px; }
+.segmented.small button { min-height: 32px; font-size: 13px; }
+/* Eingabe „pro 100 g“ oder „gegessene Menge“ */
+.basis { margin: var(--s4) 0 var(--s3); }
+.basis .sub { margin: 0 var(--s1) 6px; }
+[data-basis="portion"] .only-100g, [data-basis="100g"] .only-portion { display: none; }
+.btn.text svg.i { width: 18px; height: 18px; }
 /* Aufklappbares Formular „Neue Übung anlegen“ */
 details.new-ex { margin-top: var(--s4); }
 details.new-ex summary { list-style: none; cursor: pointer; color: var(--accent); font-weight: 600; padding: var(--s2) var(--s1); }
