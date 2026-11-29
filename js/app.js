@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -15,7 +15,7 @@ const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 // ---------- Zustand ----------
 // Alle Daten liegen zusätzlich im Speicher; jede Änderung wird sofort in IndexedDB geschrieben.
 const S = { exercises: [], workouts: [], sets: [], dailyValues: [], templates: [], settings: {} };
-const ui = { picker: null, startSheet: false, month: null };
+const ui = { picker: null, startSheet: false, pasteBox: false, month: null };
 
 async function load() {
   for (const store of ['exercises', 'workouts', 'sets', 'dailyValues', 'templates']) {
@@ -288,12 +288,34 @@ function viewTemplate(id) {
       <button class="icon" data-action="tpl-move" data-t="${t.id}" data-id="${eid}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
       <button class="icon" data-action="tpl-move" data-t="${t.id}" data-id="${eid}" data-dir="1" ${i === ids.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
       <button class="icon" data-action="tpl-remove" data-t="${t.id}" data-id="${eid}" aria-label="Entfernen">✕</button></div>`).join('')}</div>`
-      : '<p class="empty">Noch keine Übungen. Füge die erste hinzu.</p>'}
-    <button class="btn secondary" data-action="open-picker" data-kind="template" data-id="${t.id}">+ Übung hinzufügen</button>
+      : '<p class="empty">Noch keine Übungen. Kreuze unten an, was dazugehört.</p>'}
     ${ids.length && !S.workouts.some((w) => !w.endedAt)
       ? `<button class="btn primary" data-action="start-workout" data-t="${t.id}">Dieses Training jetzt starten</button>` : ''}
-    <button class="btn text danger" data-action="delete-template" data-t="${t.id}">Training löschen</button>
-    ${ui.picker?.kind === 'template' && ui.picker.id === t.id ? pickerSheet('template', t.id, ids) : ''}`;
+    <h2 class="section">Übungen auswählen</h2>
+    ${checklist(t, ids)}
+    <div class="card new-ex">
+      <h3>Neue Übung anlegen</h3>
+      <input id="new-ex-name" type="text" placeholder="Name, z. B. Dips" autocomplete="off">
+      <select id="new-ex-group">${MUSCLE_GROUPS.map((g) => `<option>${g}</option>`).join('')}</select>
+      <button class="btn secondary" data-action="create-and-add" data-kind="template" data-id="${t.id}">Anlegen und ankreuzen</button>
+    </div>
+    <button class="btn text danger" data-action="delete-template" data-t="${t.id}">Training löschen</button>`;
+}
+
+// Alle Übungen aus dem Katalog, nach Muskelgruppe; Tippen kreuzt an bzw. ab.
+function checklist(t, ids) {
+  const active = S.exercises.filter((e) => !e.archived);
+  if (!active.length) {
+    return `<p class="empty">Dein Übungskatalog ist noch leer.</p>
+      <button class="btn secondary" data-action="seed-exercises">${SAMPLE_EXERCISES.length} Beispielübungen anlegen</button>`;
+  }
+  const chosen = new Set(ids);
+  return MUSCLE_GROUPS.map((g) => [g, active.filter((e) => e.muscleGroup === g).sort((a, b) => a.name.localeCompare(b.name, 'de'))])
+    .filter(([, l]) => l.length)
+    .map(([g, l]) => `<h3>${g}</h3><div class="list">${l.map((e) => `<button class="item check ${chosen.has(e.id) ? 'on' : ''}"
+        data-action="tpl-check" data-t="${t.id}" data-id="${e.id}" aria-pressed="${chosen.has(e.id)}">
+        <span class="box">${chosen.has(e.id) ? '✓' : ''}</span><span class="grow">${esc(e.name)}</span></button>`).join('')}</div>`)
+    .join('');
 }
 
 function startSheet() {
@@ -354,7 +376,14 @@ function viewHome() {
       <span><i class="ring ok"></i>Ziel erreicht</span><span><i class="ring bad"></i>verfehlt</span>
       <span><i class="ring none"></i>kein Wert</span><span><i class="dot"></i>Training</span>
     </div>
-    <a class="btn secondary" href="#/day/${today}">Schritte & Gewicht für heute eintragen</a>
+    <button class="btn secondary" data-action="import-steps">Schritte vom iPhone übernehmen</button>
+    ${ui.pasteBox ? `<div class="card form">
+      <label>Text vom Kurzbefehl hier einfügen (lange tippen → Einsetzen)<textarea id="paste-steps" rows="4"></textarea></label>
+      <button class="btn primary" data-action="import-steps-text">Übernehmen</button></div>` : ''}
+    <p class="muted small center">${S.settings.lastStepsImport
+      ? `Zuletzt übernommen: ${new Date(S.settings.lastStepsImport).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}`
+      : 'Einrichtung: Mehr → Kurzbefehle einrichten'}</p>
+    <a class="btn text" href="#/day/${today}">Heute von Hand eintragen</a>
     ${ui.startSheet ? startSheet() : ''}`;
 }
 
@@ -399,8 +428,8 @@ function viewMore() {
       <label>Tägliches Schrittziel<input id="goal" type="text" inputmode="numeric" value="${stepGoal()}" autocomplete="off"></label>
       <button class="btn primary" data-action="save-goal">Speichern</button>
     </div>
-    <h2 class="section">Erinnerung um 20 Uhr</h2>
-    <a class="item card-link" href="#/shortcut"><span>Kurzbefehl einrichten – Anleitung</span><span class="muted">›</span></a>
+    <h2 class="section">Kurzbefehle</h2>
+    <a class="item card-link" href="#/shortcut"><span>Schritte übernehmen & Erinnerung – Anleitung</span><span class="muted">›</span></a>
     <h2 class="section">Backup</h2>
     <p class="muted">${last ? `Letztes Backup: ${new Date(last).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Noch kein Backup erstellt.'}
       Lege das Backup in iCloud Drive ab („In Dateien sichern“), am besten einmal pro Woche.</p>
@@ -420,7 +449,23 @@ function viewShortcut() {
   const goal = stepGoal();
   return `
     <a class="back" href="#/more">‹ Mehr</a>
-    <h1>Erinnerung einrichten</h1>
+    <h1>Kurzbefehle einrichten</h1>
+    <h2 class="section">1. Schritte übernehmen</h2>
+    <p class="muted">Ein Kurzbefehl liest deine Schritte der letzten 7 Tage aus Apple Health und kopiert sie. Die App übernimmt sie dann mit einem Tipp. Einmal einrichten, danach: Kurzbefehl antippen → App öffnen → „Schritte vom iPhone übernehmen“.</p>
+    <ol class="steps">
+      <li>Öffne die App <strong>Kurzbefehle</strong>, Tab <strong>Kurzbefehle</strong>, oben rechts <strong>+</strong>. Nenne ihn oben <strong>„Schritte für Fitness“</strong>.</li>
+      <li>Füge <strong>Health-Messungen suchen</strong> hinzu. Typ: <strong>Schritte</strong>. Tippe auf <strong>Filter hinzufügen</strong>: <strong>Startdatum</strong> <strong>ist in den letzten</strong> <strong>7 Tage</strong>. Stelle <strong>Gruppieren nach</strong> auf <strong>Tag</strong>.</li>
+      <li>Füge <strong>Wiederholen mit jedem Objekt</strong> hinzu (es nimmt automatisch die Health-Messungen).</li>
+      <li>Ziehe eine Aktion <strong>Text</strong> zwischen „Wiederholen“ und „Ende“. Schreibe hinein:<br>
+        <em>Wiederholungsobjekt</em> → tippe es an und wähle <strong>Startdatum</strong>, dann ein Semikolon <strong>;</strong>, dann nochmal <em>Wiederholungsobjekt</em> → <strong>Wert</strong>.<br>
+        Ergebnis sieht so aus: <code>Startdatum;Wert</code></li>
+      <li>Unter <strong>Ende Wiederholen</strong>: Füge <strong>Text kombinieren</strong> hinzu (mit <em>Wiederholungsergebnisse</em>) und wähle <strong>Neue Zeile</strong>.</li>
+      <li>Füge <strong>In Zwischenablage kopieren</strong> hinzu. Fertig.</li>
+      <li>Optional: Tippe unten auf ⓘ → <strong>Zum Home-Bildschirm</strong>, damit der Kurzbefehl neben der Fitness-App liegt.</li>
+      <li>Test: Kurzbefehl ausführen (beim ersten Mal Health-Zugriff erlauben), Fitness-App öffnen, <strong>Home → „Schritte vom iPhone übernehmen“</strong>, iOS fragt <strong>„Einsetzen“</strong> → erlauben. Die App zeigt die Tage zur Bestätigung.</li>
+    </ol>
+    <p class="muted small">Falls die App nichts erkennt, erscheint ein Feld zum manuellen Einfügen. Schick mir dann, was dort steht.</p>
+    <h2 class="section">2. Erinnerung um 20 Uhr</h2>
     <p class="muted">Die Kurzbefehle-App prüft jeden Abend deine Schritte aus Apple Health und meldet sich nur, wenn du unter ${fmtNum(goal)} liegst. Das richtest du einmal ein, es braucht kein Internet.</p>
     <ol class="steps">
       <li>Öffne die App <strong>Kurzbefehle</strong> und tippe unten auf <strong>Automation</strong>, dann oben rechts auf <strong>+</strong>.</li>
@@ -482,6 +527,23 @@ const actions = {
     await save('workouts', w);
     go(`#/workout/${w.id}`);
   },
+  async 'import-steps'() {
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      text = '';
+    }
+    if (!text.trim()) {
+      ui.pasteBox = true;
+      render();
+      return toast('Zwischenablage leer – Kurzbefehl zuerst ausführen');
+    }
+    await importSteps(text);
+  },
+  async 'import-steps-text'() {
+    await importSteps(document.getElementById('paste-steps').value);
+  },
   'open-start'() { ui.startSheet = true; render(); },
   'close-start'() { ui.startSheet = false; render(); },
   async 'backfill-workout'(el) {
@@ -518,6 +580,13 @@ const actions = {
     if (i < 0 || j < 0 || j >= ids.length) return;
     [ids[i], ids[j]] = [ids[j], ids[i]];
     t.exerciseIds = ids;
+    await save('templates', t);
+    render();
+  },
+  async 'tpl-check'(el) {
+    const t = byId('templates', el.dataset.t);
+    const id = el.dataset.id;
+    t.exerciseIds = t.exerciseIds.includes(id) ? t.exerciseIds.filter((x) => x !== id) : [...t.exerciseIds, id];
     await save('templates', t);
     render();
   },
@@ -701,6 +770,61 @@ async function addToTarget(kind, id, exerciseId) {
   render();
 }
 
+// ---------- Schritte aus dem Kurzbefehl ----------
+// Erwartet pro Zeile ein Datum und eine Schrittzahl, z. B. „2026-11-29;5234“ oder „29.11.2026, 00:00;5.234“.
+const MONTH_NAMES = { jan: 1, feb: 2, mär: 3, mar: 3, apr: 4, mai: 5, jun: 6, jul: 7, aug: 8, sep: 9, okt: 10, nov: 11, dez: 12 };
+
+function parseStepsLine(line) {
+  let date = null;
+  let rest = line;
+  let m;
+  if ((m = line.match(/(\d{4})-(\d{2})-(\d{2})(T[\d:.]+([+-]\d{2}:?\d{2}|Z)?)?/))) {
+    date = `${m[1]}-${m[2]}-${m[3]}`;
+  } else if ((m = line.match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) {
+    const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    date = `${y}-${pad(m[2])}-${pad(m[1])}`;
+  } else if ((m = line.match(/(\d{1,2})\.?\s+([A-Za-zÄÖÜäöü]{3,})\.?\s+(\d{4})/))) {
+    const mon = MONTH_NAMES[m[2].slice(0, 3).toLowerCase()];
+    if (mon) date = `${m[3]}-${pad(mon)}-${pad(m[1])}`;
+  }
+  if (!date || !m) return null;
+  rest = line.includes(';') ? line.slice(line.indexOf(';') + 1) : line.replace(m[0], '').replace(/\d{1,2}:\d{2}(:\d{2})?/g, '');
+  const nums = rest.match(/\d[\d.,]*/g);
+  if (!nums) return null;
+  let raw = nums[nums.length - 1].replace(/[.,]$/, '');
+  raw = /^\d{1,3}([.,]\d{3})+$/.test(raw) ? raw.replace(/[.,]/g, '') : raw.replace(',', '.');
+  const steps = Math.round(Number(raw));
+  if (!Number.isFinite(steps) || steps < 0 || steps > 200000) return null;
+  return { date, steps };
+}
+
+function parseSteps(text) {
+  const byDate = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const r = line.trim() && parseStepsLine(line.trim());
+    if (r && r.date <= todayKey()) byDate.set(r.date, (byDate.get(r.date) || 0) + r.steps);
+  }
+  return [...byDate.entries()].map(([date, steps]) => ({ date, steps })).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function importSteps(text) {
+  const entries = parseSteps(text || '');
+  if (!entries.length) {
+    ui.pasteBox = true;
+    render();
+    return toast('Keine Schritte erkannt – Kurzbefehl zuerst ausführen');
+  }
+  const list = entries.map((e) => `${fmtDateShort(e.date)}: ${fmtNum(e.steps)}`).join('\n');
+  if (!confirm(`${entries.length} ${entries.length === 1 ? 'Tag' : 'Tage'} übernehmen?\n\n${list}`)) return;
+  for (const { date, steps } of entries) {
+    await save('dailyValues', { date, metricKey: 'steps', value: steps, source: 'shortcut' });
+  }
+  await setSetting('lastStepsImport', Date.now());
+  ui.pasteBox = false;
+  toast(`Schritte für ${entries.length} ${entries.length === 1 ? 'Tag' : 'Tage'} übernommen`);
+  render();
+}
+
 async function shareFile(name, text, type) {
   const file = new File([text], name, { type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -780,6 +904,7 @@ document.addEventListener('focusin', (ev) => {
 window.addEventListener('hashchange', async (ev) => {
   ui.picker = null;
   ui.startSheet = false;
+  ui.pasteBox = false;
   const left = new URL(ev.oldURL).hash.match(/^#\/workout\/(.+)$/);
   const w = left && byId('workouts', decodeURIComponent(left[1]));
   if (w && w.endedAt && !setsOf(w.id).length && !location.hash.startsWith(`#/workout/${w.id}`)) {
