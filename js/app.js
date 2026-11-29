@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -138,7 +138,7 @@ function workoutItem(w) {
   return `<a class="item" href="#/workout/${w.id}">
     <div><strong>${esc(fmtDateLong(w.date))}</strong>
     <div class="muted small">${esc(names.join(', ') || 'Keine Übungen')}</div></div>
-    <span class="badge">${sets.length} Sätze</span></a>`;
+    <span class="badge">${sets.length} ${sets.length === 1 ? "Satz" : "Sätze"}</span></a>`;
 }
 
 function backupBanner() {

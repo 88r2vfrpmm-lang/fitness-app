@@ -1,14 +1,22 @@
 :root {
+  /* Farbschema „Erde & Eisblau“ – siehe ../Farbschema.md */
   color-scheme: dark;
-  --bg: #111827;
-  --card: #1f2937;
-  --line: #374151;
-  --text: #f9fafb;
-  --muted: #9ca3af;
-  --accent: #22c55e;
-  --accent-text: #052e16;
-  --bad: #ef4444;
-  --none: #4b5563;
+  --bg: #1B1613;
+  --card: #2B2320;
+  --line: #3B322D;
+  --text: #EEEBE8;
+  --muted: #A49B95;
+  --accent: #8DB9D6;
+  --accent-text: #1B1613;
+  --accent-soft: #24343F;
+  --accent-soft-text: #C7DEEC;
+  --brand: #3A2C24;
+  --bad: #E07A6E;
+  --warn-bg: #4A3818;
+  --warn-text: #F2D899;
+  --mark: #D2B48C;
+  --none: #5A4F48;
+  --overlay: rgba(0, 0, 0, .55);
   --tabbar: 64px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -66,7 +74,7 @@ h3 { font-size: 15px; color: var(--muted); margin: 12px 0 6px; }
 .card-link { background: var(--card); border-radius: 16px; border: 0; }
 .archived .item { color: var(--muted); }
 .badge { background: var(--line); border-radius: 999px; padding: 4px 10px; font-size: 14px; white-space: nowrap; }
-.banner { display: block; background: #78350f; color: #fef3c7; border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; }
+.banner { display: block; background: var(--warn-bg); color: var(--warn-text); border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; }
 .row { display: flex; justify-content: space-between; align-items: center; min-height: 48px; border-bottom: 1px solid var(--line); }
 .row:last-child { border-bottom: 0; }
 
@@ -93,7 +101,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 .add-set .btn { margin: 0; min-height: 48px; }
 
 /* Übungsauswahl */
-.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 20; }
+.overlay { position: fixed; inset: 0; background: var(--overlay); z-index: 20; }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 85vh;
   display: flex; flex-direction: column;
@@ -132,7 +140,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 .day.none .num { border-color: var(--none); }
 .day.future .num { color: var(--none); }
 .day.is-today .num { font-weight: 700; background: var(--card); }
-.day .dot, .legend .dot { width: 6px; height: 6px; border-radius: 50%; background: #60a5fa; }
+.day .dot, .legend .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mark); }
 .day .dot { position: absolute; bottom: 2px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin: 12px 0; }
 .legend span { display: flex; align-items: center; gap: 6px; }
@@ -152,7 +160,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
   display: grid; grid-template-columns: repeat(4, 1fr);
-  background: rgba(17, 24, 39, .95); border-top: 1px solid var(--line);
+  background: var(--bg); background: color-mix(in srgb, var(--bg) 95%, transparent); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
 }
