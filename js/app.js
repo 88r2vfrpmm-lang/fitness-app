@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -178,7 +178,8 @@ function viewWorkout(id) {
     ${active
       ? `<button class="btn primary" data-action="finish-workout" data-w="${w.id}">Training beenden</button>
          <button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training verwerfen</button>`
-      : `<button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training löschen</button>`}
+      : `<button class="btn primary" data-action="back">Fertig</button>
+         <button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training löschen</button>`}
     ${ui.picker?.kind === 'workout' && ui.picker.id === w.id ? pickerSheet('workout', w.id, ids) : ''}`;
 }
 
@@ -340,14 +341,16 @@ function checklist(t, ids) {
     .join('');
 }
 
-function startSheet() {
+// date: leer = heute starten, sonst Training für diesen Tag nachtragen
+function startSheet(date = '') {
+  const d = date ? ` data-date="${date}"` : '';
   return `<div class="overlay" data-action="close-start"></div>
   <div class="sheet">
-    <div class="sheet-head"><h2>Welches Training?</h2><button class="icon" data-action="close-start" aria-label="Schließen">✕</button></div>
+    <div class="sheet-head"><h2>${date ? `Training am ${fmtDateShort(date)} nachtragen` : 'Welches Training?'}</h2><button class="icon" data-action="close-start" aria-label="Schließen">✕</button></div>
     <div class="sheet-body">
-      ${sortedTemplates().map((t) => `<button class="pick-item" data-action="start-workout" data-t="${t.id}">
+      ${sortedTemplates().map((t) => `<button class="pick-item" data-action="start-workout" data-t="${t.id}"${d}>
         <strong>${esc(t.name)}</strong><span class="muted small block">${esc(exNames(tplExercises(t)) || 'Noch keine Übungen')}</span></button>`).join('')}
-      <button class="pick-item" data-action="start-workout"><strong>Freies Training</strong><span class="muted small block">ohne Vorlage, Übungen selbst wählen</span></button>
+      <button class="pick-item" data-action="start-workout"${d}><strong>Freies Training</strong><span class="muted small block">ohne Vorlage, Übungen selbst wählen</span></button>
     </div>
   </div>`;
 }
@@ -406,7 +409,7 @@ function viewHome() {
       ? `Zuletzt übernommen: ${new Date(S.settings.lastStepsImport).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}`
       : 'Einrichtung: Mehr → Kurzbefehle einrichten'}</p>
     <a class="btn text" href="#/day/${today}">Heute von Hand eintragen</a>
-    ${ui.startSheet ? startSheet() : ''}`;
+    ${ui.startSheet === true ? startSheet() : ''}`;
 }
 
 function viewDay(date) {
@@ -438,7 +441,8 @@ function viewDay(date) {
     </div>
     <h2 class="section">Training</h2>
     ${ws.length ? `<div class="list">${ws.map(workoutItem).join('')}</div>` : '<p class="empty">Kein Training an diesem Tag.</p>'}
-    ${date <= todayKey() ? `<button class="btn secondary" data-action="backfill-workout" data-date="${date}">Training nachtragen</button>` : ''}`;
+    ${date <= todayKey() ? `<button class="btn secondary" data-action="${S.templates.length ? 'open-start' : 'start-workout'}" data-date="${date}">Training nachtragen</button>` : ''}
+    ${ui.startSheet === date ? startSheet(date) : ''}`;
 }
 
 function viewMore() {
@@ -484,7 +488,20 @@ function viewShortcut() {
     </ol>
     <p class="muted"><strong>So nutzt du es:</strong> Kurzbefehl „Schritte heute“ antippen (beim ersten Mal Health-Zugriff erlauben) → Fitness-App öffnen → <strong>Home → „Schritte vom iPhone übernehmen“</strong> → bei der Frage von iOS <strong>„Einsetzen“</strong> erlauben.</p>
     <p class="muted small">Tipp: Lege den Kurzbefehl als Widget oder Icon neben die Fitness-App (im Kurzbefehl unten auf ⓘ → Zum Home-Bildschirm). Am besten abends ausführen, dann stimmt die Tageszahl. Vergangene Tage trägst du im Kalender von Hand ein.</p>
-    <h2 class="section">2. Erinnerung um 20 Uhr</h2>
+    <h2 class="section">2. Schritte des ganzen Monats (optional)</h2>
+    <p class="muted">Füllt alle Tage des aktuellen Monats, für die noch <strong>kein</strong> Wert eingetragen ist. Vorhandene Werte und Tage in der Zukunft bleiben unverändert. Gleicher Button in der App: „Schritte vom iPhone übernehmen“.</p>
+    <ol class="steps">
+      <li>Neuer Kurzbefehl (<strong>+</strong>), Name <strong>„Schritte Monat“</strong>.</li>
+      <li><strong>Health-Messungen suchen</strong> hinzufügen. Typ <strong>Schritte</strong>. Beim Filter auf <strong>„ist heute“</strong> tippen und auf <strong>„ist in den letzten“</strong> ändern, Zahl <strong>31</strong>, Einheit <strong>Tage</strong>. Darunter <strong>Gruppieren nach</strong> → <strong>Tag</strong>.</li>
+      <li><strong>Wiederholen mit jedem Objekt</strong> hinzufügen.</li>
+      <li><strong>Text</strong> suchen und so hinziehen, dass es <strong>zwischen</strong> „Wiederholen mit jedem“ und „Ende Wiederholen“ steht.</li>
+      <li>Ins Textfeld tippen. Über der Tastatur erscheint <strong>Wiederholungsobjekt</strong> – antippen. Dann das blaue <strong>Wiederholungsobjekt</strong> im Text antippen und in der Liste <strong>Startdatum</strong> wählen.</li>
+      <li>Hinter das blaue Feld tippen und ein <strong>;</strong> (Semikolon) schreiben. Wieder <strong>Wiederholungsobjekt</strong> über der Tastatur antippen, dann das neue blaue Feld antippen → <strong>Wert</strong>. Im Text steht jetzt: <code>Startdatum;Wert</code></li>
+      <li>Ganz unten (nach „Ende Wiederholen“): <strong>Text kombinieren</strong> hinzufügen, Trennzeichen <strong>Neue Zeile</strong>.</li>
+      <li><strong>In Zwischenablage kopieren</strong> hinzufügen. Fertig.</li>
+    </ol>
+    <p class="muted small">Tipp: Zum Prüfen im Kurzbefehl unten ▶︎ tippen – unter „Text kombinieren“ sollten Zeilen wie „01.12.2026, 00:00;5.234“ stehen.</p>
+    <h2 class="section">3. Erinnerung um 20 Uhr</h2>
     <p class="muted">Die Kurzbefehle-App prüft jeden Abend deine Schritte aus Apple Health und meldet sich nur, wenn du unter ${fmtNum(goal)} liegst. Das richtest du einmal ein, es braucht kein Internet.</p>
     <ol class="steps">
       <li>Öffne die App <strong>Kurzbefehle</strong> und tippe unten auf <strong>Automation</strong>, dann oben rechts auf <strong>+</strong>.</li>
@@ -540,8 +557,14 @@ function render() {
 const actions = {
   async 'start-workout'(el) {
     const t = byId('templates', el.dataset.t);
+    const date = el.dataset.date;
     const w = { id: uuid(), date: todayKey(), startedAt: Date.now(), endedAt: null,
       templateId: t?.id ?? null, exerciseIds: tplExercises(t), note: '' };
+    if (date) {
+      // Nachtragen: Training liegt am gewählten Tag (12 Uhr) und ist gleich abgeschlossen
+      Object.assign(w, { date, startedAt: parseDate(date).getTime() + 12 * 3600000, backfilled: true });
+      w.endedAt = w.startedAt;
+    }
     ui.startSheet = false;
     await save('workouts', w);
     go(`#/workout/${w.id}`);
@@ -563,15 +586,8 @@ const actions = {
   async 'import-steps-text'() {
     await importSteps(document.getElementById('paste-steps').value);
   },
-  'open-start'() { ui.startSheet = true; render(); },
+  'open-start'(el) { ui.startSheet = el.dataset.date || true; render(); },
   'close-start'() { ui.startSheet = false; render(); },
-  async 'backfill-workout'(el) {
-    const date = el.dataset.date;
-    const t = parseDate(date).getTime() + 12 * 3600000;
-    const w = { id: uuid(), date, startedAt: t, endedAt: t, backfilled: true, exerciseIds: [], note: '' };
-    await save('workouts', w);
-    go(`#/workout/${w.id}`);
-  },
   back() {
     if (history.length > 1) history.back(); else go('#/home');
   },
@@ -837,7 +853,7 @@ function parseSteps(text) {
   if (only) {
     const raw = /^\d{1,3}([.,]\d{3})+$/.test(only[1]) ? only[1].replace(/[.,]/g, '') : only[1].replace(',', '.');
     const steps = Math.round(Number(raw));
-    return Number.isFinite(steps) && steps <= 200000 ? [{ date: todayKey(), steps }] : [];
+    return Number.isFinite(steps) && steps <= 200000 ? [{ date: todayKey(), steps, single: true }] : [];
   }
   const byDate = new Map();
   for (const line of text.split(/\r?\n/)) {
@@ -858,17 +874,27 @@ async function importSteps(text) {
   }
   // 0 Schritte heißt fast immer: Kurzbefehle darf Health nicht lesen (iOS liefert dann still keine Daten).
   if (entries.every((e) => e.steps === 0)) {
-    alert(`In der Zwischenablage steht: „${String(text).trim().slice(0, 80)}“ – also 0 Schritte.\n\n1. Kurzbefehl „Schritte heute“ jetzt erneut ausführen (die Zwischenablage enthält sonst noch den alten Wert).\n2. Kommt wieder 0: Health-App → Profilbild → Apps → Kurzbefehle → „Schritte“ einschalten.`);
+    alert(`In der Zwischenablage steht: „${String(text).trim().slice(0, 80)}“ – also 0 Schritte.\n\n1. Kurzbefehl jetzt erneut ausführen (die Zwischenablage enthält sonst noch den alten Wert).\n2. Kommt wieder 0: Health-App → Profilbild → Apps → Kurzbefehle → „Schritte“ einschalten.`);
     return;
   }
-  const list = entries.map((e) => `${fmtDateShort(e.date)}: ${fmtNum(e.steps)}`).join('\n');
-  if (!confirm(`${entries.length} ${entries.length === 1 ? 'Tag' : 'Tage'} übernehmen?\n\n${list}`)) return;
-  for (const { date, steps } of entries) {
+  let todo = entries;
+  if (!entries[0].single) {
+    // Mehrere Tage (Monats-Kurzbefehl): nur aktueller Monat, nicht in der Zukunft, nur Tage ohne Wert
+    const month = todayKey().slice(0, 7);
+    todo = entries.filter((e) => e.date.startsWith(month) && e.date <= todayKey() && dailyValue(e.date, 'steps') == null);
+    if (!todo.length) {
+      return alert(`Nichts zu übernehmen: Alle Tage im ${MONTHS[Number(month.slice(5)) - 1]} bis heute haben schon einen Schritte-Wert.`);
+    }
+  }
+  const list = todo.map((e) => `${fmtDateShort(e.date)}: ${fmtNum(e.steps)}`).join('\n');
+  const skipped = entries.length - todo.length;
+  if (!confirm(`${todo.length} ${todo.length === 1 ? 'Tag' : 'Tage'} übernehmen?\n\n${list}${skipped ? `\n\n${skipped} Tage mit vorhandenem Wert oder aus einem anderen Monat bleiben unverändert.` : ''}`)) return;
+  for (const { date, steps } of todo) {
     await save('dailyValues', { date, metricKey: 'steps', value: steps, source: 'shortcut' });
   }
   await setSetting('lastStepsImport', Date.now());
   ui.pasteBox = false;
-  toast(`Schritte für ${entries.length} ${entries.length === 1 ? 'Tag' : 'Tage'} übernommen`);
+  toast(`Schritte für ${todo.length} ${todo.length === 1 ? 'Tag' : 'Tage'} übernommen`);
   render();
 }
 
@@ -954,8 +980,13 @@ window.addEventListener('hashchange', async (ev) => {
   ui.pasteBox = false;
   const left = new URL(ev.oldURL).hash.match(/^#\/workout\/(.+)$/);
   const w = left && byId('workouts', decodeURIComponent(left[1]));
-  if (w && w.endedAt && !setsOf(w.id).length && !location.hash.startsWith(`#/workout/${w.id}`)) {
-    await remove('workouts', w);
+  if (w && w.endedAt && !location.hash.startsWith(`#/workout/${w.id}`)) {
+    if (!setsOf(w.id).length) {
+      await remove('workouts', w);
+    } else if ((w.exerciseIds || []).some((eid) => !setsOf(w.id, eid).length)) {
+      w.exerciseIds = w.exerciseIds.filter((eid) => setsOf(w.id, eid).length);
+      await save('workouts', w);
+    }
   }
   render();
 });
