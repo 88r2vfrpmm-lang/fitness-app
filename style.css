@@ -1,16 +1,16 @@
 :root {
-  /* Farbschema „Erde & Eisblau“ – siehe ../Farbschema.md */
+  /* Farbschema „Espresso & Salbei“ – siehe ../Farbschema.md */
   color-scheme: dark;
-  --bg: #1B1613;
-  --card: #2B2320;
-  --line: #3B322D;
-  --text: #EEEBE8;
-  --muted: #A49B95;
-  --accent: #8DB9D6;
-  --accent-text: #1B1613;
-  --accent-soft: #24343F;
-  --accent-soft-text: #C7DEEC;
-  --brand: #3A2C24;
+  --bg: #1C1511;
+  --card: #2B2019;
+  --line: #3A2D24;
+  --text: #F1EAE2;
+  --muted: #A8998C;
+  --accent: #9DB896;
+  --accent-text: #1C1511;
+  --accent-soft: #33402F;
+  --accent-soft-text: #CFE0C8;
+  --brand: #3B2A20;
   --bad: #E07A6E;
   --warn-bg: #4A3818;
   --warn-text: #F2D899;
