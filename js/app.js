@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.10.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -704,6 +704,7 @@ const actions = {
   async 'import-steps-text'() {
     await importSteps(document.getElementById('paste-steps').value);
   },
+  'skip-rest'() { stopRest(); },
   'toggle-step-details'() { ui.stepDetails = !ui.stepDetails; render(); },
   'open-start'(el) { ui.startSheet = el.dataset.date || true; render(); },
   'close-start'() { ui.startSheet = false; render(); },
@@ -817,6 +818,7 @@ const actions = {
     await save('sets', { id: uuid(), workoutId, exerciseId, order, weight: weight ?? 0, reps, isWarmup: false });
     if (navigator.vibrate) navigator.vibrate(10);
     render();
+    if (!byId('workouts', workoutId).endedAt) startRest(workoutId);
   },
   async 'delete-set'(el) {
     const s = byId('sets', el.dataset.id);
@@ -829,12 +831,14 @@ const actions = {
     if (!setsOf(w.id).length) {
       if (!confirm('Noch keine Sätze erfasst. Training verwerfen?')) return;
       await remove('workouts', w);
+      stopRest();
       return go('#/home');
     }
     // Übungen ohne Sätze (heute ausgelassen) nicht im gespeicherten Training behalten
     w.exerciseIds = (w.exerciseIds || []).filter((eid) => setsOf(w.id, eid).length);
     w.endedAt = Date.now();
     await save('workouts', w);
+    stopRest();
     toast('Training gespeichert');
     go('#/home');
   },
@@ -844,6 +848,7 @@ const actions = {
     if (n && !confirm(`Training mit ${n} Sätzen endgültig löschen?`)) return;
     for (const s of setsOf(w.id)) await remove('sets', s);
     await remove('workouts', w);
+    stopRest();
     go('#/home');
   },
   async 'seed-exercises'() {
@@ -1118,15 +1123,94 @@ function awaitingPaste() {
   return Date.now() - Number(localStorage.getItem('awaitPaste') || 0) < 10 * 60 * 1000;
 }
 
+// ---------- Pausentimer ----------
+// Nach jedem gespeicherten Satz im laufenden Training startet eine Pause von 2:30.
+// Das Ende wird gespeichert, damit der Timer auch nach App-Wechsel stimmt.
+const REST_SECONDS = 150;
+let restTick = null;
+let audioCtx = null;
+
+function startRest(workoutId) {
+  localStorage.setItem('restEnd', String(Date.now() + REST_SECONDS * 1000));
+  localStorage.setItem('restWorkout', workoutId);
+  unlockAudio();
+  updateRest();
+}
+
+function stopRest() {
+  localStorage.removeItem('restEnd');
+  localStorage.removeItem('restWorkout');
+  updateRest();
+}
+
+function updateRest() {
+  const bar = document.getElementById('rest');
+  const end = Number(localStorage.getItem('restEnd') || 0);
+  const workoutId = localStorage.getItem('restWorkout');
+  const w = workoutId && byId('workouts', workoutId);
+  const left = Math.ceil((end - Date.now()) / 1000);
+  if (!end || left <= 0 || !w || w.endedAt) {
+    clearInterval(restTick);
+    restTick = null;
+    bar.hidden = true;
+    document.body.classList.remove('rest-on');
+    if (end) {
+      localStorage.removeItem('restEnd');
+      localStorage.removeItem('restWorkout');
+      // Nur melden, wenn die Pause gerade eben abgelaufen ist (nicht nach langer Abwesenheit)
+      if (w && !w.endedAt && left > -5) { beep(); toast('Pause vorbei – nächster Satz'); }
+    }
+    return;
+  }
+  bar.hidden = false;
+  document.body.classList.add('rest-on');
+  bar.querySelector('.rest-info').href = `#/workout/${w.id}`;
+  bar.querySelector('.rest-time').textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
+  bar.querySelector('.rest-fill').style.width = `${Math.min(100, ((end - Date.now()) / (REST_SECONDS * 1000)) * 100)}%`;
+  if (!restTick) restTick = setInterval(updateRest, 250);
+}
+
+// iOS spielt Töne nur ab, wenn sie vorher durch einen Tipp freigeschaltet wurden.
+function unlockAudio() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch {
+    audioCtx = null;
+  }
+}
+
+// Zwei kurze, leise Töne am Ende der Pause
+function beep() {
+  if (!audioCtx) return;
+  try {
+    const t = audioCtx.currentTime;
+    for (const d of [0, 0.25]) {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.frequency.value = 880;
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.0001, t + d);
+      g.gain.exponentialRampToValueAtTime(0.3, t + d + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.18);
+      o.start(t + d);
+      o.stop(t + d + 0.2);
+    }
+  } catch {
+    // Ton ist nur ein Extra – ohne Ton geht es auch.
+  }
+}
+
 // Zurück aus der Kurzbefehle-App: Ansicht auffrischen, damit „Jetzt einsetzen“ erscheint.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') render();
+  if (document.visibilityState === 'visible') { render(); updateRest(); }
 });
 
 // ---------- Start ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 if (navigator.storage?.persist) navigator.storage.persist();
 
-load().then(render).catch((err) => {
+load().then(() => { render(); updateRest(); }).catch((err) => {
   app.innerHTML = `<h1>Fehler</h1><p>Die Daten konnten nicht geladen werden: ${esc(err.message)}</p>`;
 });

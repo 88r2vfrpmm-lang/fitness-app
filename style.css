@@ -17,6 +17,7 @@
   --mark: #D2B48C;
   --none: #5A4F48;
   --overlay: rgba(0, 0, 0, .55);
+  --shadow: 0 8px 24px rgba(0, 0, 0, .35);
   --bad-soft: color-mix(in srgb, var(--bad) 16%, transparent);
 
   /* Maße: ein Raster für die ganze App */
@@ -314,6 +315,24 @@ details.guide[open] summary .chev { transform: rotate(90deg); }
 }
 .tabbar svg.i { width: 24px; height: 24px; stroke-width: 1.8; }
 .tabbar a.active { color: var(--accent); }
+
+/* ---------- Pausentimer (schwebt über der Tab-Leiste) ---------- */
+.rest {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 15;
+  bottom: calc(env(safe-area-inset-bottom) + var(--tabbar) + var(--s2));
+  width: calc(100% - 36px); max-width: 604px;
+  display: flex; align-items: center; gap: var(--s3);
+  padding: 10px 12px 12px 16px; background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--r-m); overflow: hidden; box-shadow: var(--shadow);
+}
+.rest[hidden] { display: none; }
+.rest-info { flex: 1; display: flex; align-items: baseline; gap: var(--s2); }
+.rest-info .sub { margin: 0; font-size: 14px; }
+.rest-time { font-size: 24px; font-variant-numeric: tabular-nums; color: var(--accent); }
+.rest-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--line); }
+.rest-fill { height: 100%; width: 100%; background: var(--accent); transition: width .25s linear; }
+body.rest-on .screen { padding-bottom: calc(env(safe-area-inset-bottom) + var(--tabbar) + 100px); }
+body.rest-on #toast { bottom: calc(env(safe-area-inset-bottom) + var(--tabbar) + 84px); }
 
 #toast {
   position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + var(--tabbar) + var(--s4));
