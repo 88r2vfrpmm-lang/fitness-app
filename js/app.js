@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -258,20 +258,34 @@ function viewExercises() {
   const groups = MUSCLE_GROUPS.map((g) => [g, active.filter((e) => e.muscleGroup === g).sort((a, b) => a.name.localeCompare(b.name, 'de'))])
     .filter(([, l]) => l.length);
   const item = (e) => `<a class="item" href="#/exercise/${e.id}"><span>${esc(e.name)}</span><span class="muted">›</span></a>`;
-  const tplSection = `<h2 class="section">Meine Trainings</h2>
-    ${S.templates.length ? `<div class="list">${sortedTemplates().map((t) => `<a class="item" href="#/template/${t.id}">
-      <div><strong>${esc(t.name)}</strong><div class="muted small">${esc(exNames(tplExercises(t)) || 'Noch keine Übungen')}</div></div>
-      <span class="muted">›</span></a>`).join('')}</div>` : '<p class="muted small">Lege Trainings wie „Ganzkörper“ oder „Oberkörper“ an. Beim Start wählst du eins aus und alle Übungen sind schon drin.</p>'}
-    <button class="btn secondary" data-action="new-template">+ Neues Training anlegen</button>`;
+  const tpls = sortedTemplates();
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   return `
     <h1>Übungen</h1>
-    ${tplSection}
-    <h2 class="section">Übungskatalog</h2>
-    <a class="btn primary" href="#/exercise/new">+ Neue Übung</a>
-    ${!S.exercises.length ? `<p class="empty">Dein Katalog ist leer.</p>
-      <button class="btn secondary" data-action="seed-exercises">${SAMPLE_EXERCISES.length} Beispielübungen anlegen</button>` : ''}
-    ${groups.map(([g, l]) => `<h2 class="section">${g}</h2><div class="list">${l.map(item).join('')}</div>`).join('')}
-    ${archived.length ? `<h2 class="section">Archiviert</h2><div class="list archived">${archived.map(item).join('')}</div>` : ''}`;
+    <section class="block-panel trainings">
+      <div class="panel-head">
+        <div><h2>Meine Trainings</h2><span class="muted small">${count(tpls.length, 'Training', 'Trainings')}</span></div>
+        <button class="pill" data-action="new-template">+ Training</button>
+      </div>
+      ${tpls.length ? `<div class="tpl-cards">${tpls.map((t) => {
+        const ex = tplExercises(t);
+        return `<a class="tpl-card" href="#/template/${t.id}">
+          <div class="grow"><strong>${esc(t.name)}</strong>
+            <div class="muted small clamp">${esc(exNames(ex) || 'Noch keine Übungen')}</div></div>
+          <span class="chip">${ex.length}</span><span class="muted">›</span></a>`;
+      }).join('')}</div>`
+      : '<p class="muted small">Lege Trainings wie „Ganzkörper“ oder „Oberkörper“ an. Beim Start wählst du eins aus und alle Übungen sind schon drin.</p>'}
+    </section>
+    <section class="block-panel catalog">
+      <div class="panel-head">
+        <div><h2>Übungskatalog</h2><span class="muted small">${count(active.length, 'Übung', 'Übungen')}</span></div>
+        <a class="pill" href="#/exercise/new">+ Übung</a>
+      </div>
+      ${!S.exercises.length ? `<p class="empty">Dein Katalog ist leer.</p>
+        <button class="btn secondary" data-action="seed-exercises">${SAMPLE_EXERCISES.length} Beispielübungen anlegen</button>` : ''}
+      ${groups.map(([g, l]) => `<h3 class="group">${g}</h3><div class="list">${l.map(item).join('')}</div>`).join('')}
+      ${archived.length ? `<h3 class="group">Archiviert</h3><div class="list archived">${archived.map(item).join('')}</div>` : ''}
+    </section>`;
 }
 
 function viewExercise(id) {

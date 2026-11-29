@@ -218,3 +218,27 @@ code { background: var(--card); padding: 2px 6px; border-radius: 6px; }
 .ex.done { border: 1px solid var(--accent-soft); }
 .ex.done .ex-head { gap: 12px; }
 .ex.done .hint { margin: 2px 0 6px; }
+
+/* Reiter „Übungen“: zwei klar getrennte Blöcke */
+.block-panel { border-radius: 18px; padding: 14px 14px 16px; margin: 16px 0 24px; }
+.block-panel.trainings { background: var(--accent-soft); }
+.block-panel.catalog { border: 1px solid var(--line); }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.panel-head h2 { font-size: 19px; }
+.trainings .panel-head h2, .trainings > p { color: var(--accent-soft-text); }
+.pill {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: var(--accent); color: var(--accent-text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.pill:active { opacity: .7; }
+.tpl-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.tpl-card {
+  display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; min-height: 56px;
+  background: var(--card); border-radius: 14px; color: var(--text);
+}
+.tpl-card .grow { flex: 1; min-width: 0; }
+.clamp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { min-width: 26px; padding: 2px 8px; border-radius: 999px; background: var(--line); color: var(--muted); font-size: 13px; text-align: center; }
+h3.group { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; margin: 16px 4px 6px; }
+.panel-head + h3.group { margin-top: 4px; }
+.catalog .list { background: var(--card); }

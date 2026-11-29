@@ -2,7 +2,7 @@
 // und nutzt die gespeicherte Kopie, wenn offline.
 // cache: 'no-cache' umgeht den 10-Minuten-Zwischenspeicher von GitHub Pages,
 // damit neue Versionen sofort ankommen.
-const CACHE = 'fitness-1.8.0';
+const CACHE = 'fitness-1.8.1';
 const FILES = [
   './',
   'index.html',
