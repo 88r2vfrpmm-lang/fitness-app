@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.3.3';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -797,7 +797,7 @@ function parseStepsLine(line) {
 
 function parseSteps(text) {
   // Einfacher Kurzbefehl: nur eine Zahl (z. B. „5234“ oder „5.234“) = Schritte von heute
-  const only = text.trim().match(/^(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)(\s*Schritte)?$/i);
+  const only = text.trim().match(/^(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)(\s*[A-Za-zÄÖÜäöü.]+)?$/i);
   if (only) {
     const raw = /^\d{1,3}([.,]\d{3})+$/.test(only[1]) ? only[1].replace(/[.,]/g, '') : only[1].replace(',', '.');
     const steps = Math.round(Number(raw));
@@ -816,11 +816,13 @@ async function importSteps(text) {
   if (!entries.length) {
     ui.pasteBox = true;
     render();
+    const box = document.getElementById('paste-steps');
+    if (box && text) box.value = text.slice(0, 500);
     return toast('Keine Schritte erkannt – Kurzbefehl zuerst ausführen');
   }
   // 0 Schritte heißt fast immer: Kurzbefehle darf Health nicht lesen (iOS liefert dann still keine Daten).
   if (entries.every((e) => e.steps === 0)) {
-    alert('Der Kurzbefehl hat 0 Schritte geliefert.\n\nMeist fehlt die Berechtigung: Öffne die Health-App → oben rechts dein Profilbild → Apps → Kurzbefehle → „Schritte“ einschalten.\n\nDanach den Kurzbefehl erneut ausführen.');
+    alert(`In der Zwischenablage steht: „${String(text).trim().slice(0, 80)}“ – also 0 Schritte.\n\n1. Kurzbefehl „Schritte heute“ jetzt erneut ausführen (die Zwischenablage enthält sonst noch den alten Wert).\n2. Kommt wieder 0: Health-App → Profilbild → Apps → Kurzbefehle → „Schritte“ einschalten.`);
     return;
   }
   const list = entries.map((e) => `${fmtDateShort(e.date)}: ${fmtNum(e.steps)}`).join('\n');
