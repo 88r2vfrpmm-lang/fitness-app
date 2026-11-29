@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -458,6 +458,7 @@ function viewShortcut() {
       <li>Suche wieder unten: <strong>Statistik</strong> → wähle <strong>Statistik berechnen</strong> und stelle <strong>Summe</strong> ein.</li>
       <li>Suche: <strong>Zwischenablage</strong> → wähle <strong>In Zwischenablage kopieren</strong>.</li>
       <li>Oben auf den Namen tippen → <strong>Umbenennen</strong> → „Schritte heute“. Dann <strong>Fertig</strong>.</li>
+      <li><strong>Health-Zugriff erlauben:</strong> Öffne die <strong>Health</strong>-App → oben rechts dein <strong>Profilbild</strong> → <strong>Apps</strong> → <strong>Kurzbefehle</strong> → <strong>Schritte</strong> einschalten. Ohne das liefert der Kurzbefehl immer 0.</li>
     </ol>
     <p class="muted"><strong>So nutzt du es:</strong> Kurzbefehl „Schritte heute“ antippen (beim ersten Mal Health-Zugriff erlauben) → Fitness-App öffnen → <strong>Home → „Schritte vom iPhone übernehmen“</strong> → bei der Frage von iOS <strong>„Einsetzen“</strong> erlauben.</p>
     <p class="muted small">Tipp: Lege den Kurzbefehl als Widget oder Icon neben die Fitness-App (im Kurzbefehl unten auf ⓘ → Zum Home-Bildschirm). Am besten abends ausführen, dann stimmt die Tageszahl. Vergangene Tage trägst du im Kalender von Hand ein.</p>
@@ -816,6 +817,11 @@ async function importSteps(text) {
     ui.pasteBox = true;
     render();
     return toast('Keine Schritte erkannt – Kurzbefehl zuerst ausführen');
+  }
+  // 0 Schritte heißt fast immer: Kurzbefehle darf Health nicht lesen (iOS liefert dann still keine Daten).
+  if (entries.every((e) => e.steps === 0)) {
+    alert('Der Kurzbefehl hat 0 Schritte geliefert.\n\nMeist fehlt die Berechtigung: Öffne die Health-App → oben rechts dein Profilbild → Apps → Kurzbefehle → „Schritte“ einschalten.\n\nDanach den Kurzbefehl erneut ausführen.');
+    return;
   }
   const list = entries.map((e) => `${fmtDateShort(e.date)}: ${fmtNum(e.steps)}`).join('\n');
   if (!confirm(`${entries.length} ${entries.length === 1 ? 'Tag' : 'Tage'} übernehmen?\n\n${list}`)) return;
