@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -229,7 +229,7 @@ function viewExercises() {
     <button class="btn secondary" data-action="new-template">+ Neues Training anlegen</button>`;
   return `
     <h1>Übungen</h1>
-    ${S.exercises.length ? tplSection : ''}
+    ${tplSection}
     <h2 class="section">Übungskatalog</h2>
     <a class="btn primary" href="#/exercise/new">+ Neue Übung</a>
     ${!S.exercises.length ? `<p class="empty">Dein Katalog ist leer.</p>
