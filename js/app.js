@@ -1,0 +1,672 @@
+import * as db from './db.js';
+
+const APP_VERSION = '1.0.0';
+const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
+const SAMPLE_EXERCISES = [
+  ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
+  ['Kreuzheben', 'Rücken'], ['Latzug', 'Rücken'], ['Rudern am Kabel', 'Rücken'],
+  ['Schulterdrücken', 'Schultern'], ['Seitheben', 'Schultern'],
+  ['Bizepscurls', 'Bizeps'], ['Trizepsdrücken am Kabel', 'Trizeps'],
+  ['Kniebeuge', 'Beine'], ['Beinpresse', 'Beine'], ['Beinbeuger', 'Beine'],
+];
+const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+// ---------- Zustand ----------
+// Alle Daten liegen zusätzlich im Speicher; jede Änderung wird sofort in IndexedDB geschrieben.
+const S = { exercises: [], workouts: [], sets: [], dailyValues: [], settings: {} };
+const ui = { picker: null, month: null };
+
+async function load() {
+  for (const store of ['exercises', 'workouts', 'sets', 'dailyValues']) {
+    S[store] = await db.getAll(store);
+  }
+  S.settings = {};
+  for (const { key, value } of await db.getAll('settings')) S.settings[key] = value;
+}
+
+function sameKey(store, a, b) {
+  return store === 'dailyValues' ? a.date === b.date && a.metricKey === b.metricKey : a.id === b.id;
+}
+
+async function save(store, obj) {
+  obj.updatedAt = Date.now();
+  const list = S[store];
+  const i = list.findIndex((x) => sameKey(store, x, obj));
+  if (i >= 0) list[i] = obj; else list.push(obj);
+  await db.put(store, obj);
+}
+
+async function remove(store, obj) {
+  S[store] = S[store].filter((x) => !sameKey(store, x, obj));
+  await db.del(store, store === 'dailyValues' ? [obj.date, obj.metricKey] : obj.id);
+}
+
+async function setSetting(key, value) {
+  S.settings[key] = value;
+  await db.put('settings', { key, value, updatedAt: Date.now() });
+}
+
+// ---------- Hilfsfunktionen ----------
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  }));
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const pad = (n) => String(n).padStart(2, '0');
+const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayKey = () => dateKey(new Date());
+const parseDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (k, n) => { const d = parseDate(k); d.setDate(d.getDate() + n); return dateKey(d); };
+
+function fmtDateLong(k) {
+  return parseDate(k).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+function fmtDateShort(k) {
+  return parseDate(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric', year: '2-digit' });
+}
+const fmtNum = (n) => (n == null || n === '' ? '' : Number(n).toLocaleString('de-DE', { maximumFractionDigits: 2 }));
+const fmtSet = (s) => `${fmtNum(s.weight)}×${s.reps}`;
+
+function parseNum(str) {
+  if (str == null) return null;
+  const t = String(str).trim().replace(',', '.');
+  if (t === '') return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+const byId = (store, id) => S[store].find((x) => x.id === id);
+const stepGoal = () => S.settings.stepGoal ?? 4000;
+const dailyValue = (date, key) => S.dailyValues.find((v) => v.date === date && v.metricKey === key)?.value ?? null;
+const workoutsOn = (date) => S.workouts.filter((w) => w.date === date).sort((a, b) => a.startedAt - b.startedAt);
+const setsOf = (workoutId, exerciseId) => S.sets
+  .filter((s) => s.workoutId === workoutId && (!exerciseId || s.exerciseId === exerciseId))
+  .sort((a, b) => a.order - b.order);
+
+// Letzte frühere Session mit dieser Übung
+function previousSets(workout, exerciseId) {
+  const earlier = S.workouts
+    .filter((w) => w.id !== workout.id && w.startedAt < workout.startedAt)
+    .sort((a, b) => b.startedAt - a.startedAt);
+  for (const w of earlier) {
+    const sets = setsOf(w.id, exerciseId);
+    if (sets.length) return { date: w.date, sets };
+  }
+  return { date: null, sets: [] };
+}
+
+// Vorschlag für den nächsten Satz: gleicher Satz wie letztes Mal, sonst der letzte Satz.
+function prefill(current, previous) {
+  const n = current.length;
+  const src = previous[n] || current[n - 1] || previous[previous.length - 1];
+  return src ? { weight: src.weight, reps: src.reps } : { weight: '', reps: '' };
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+const go = (hash) => { location.hash = hash; };
+
+// ---------- Ansichten ----------
+function viewTraining() {
+  const active = S.workouts.find((w) => !w.endedAt);
+  const past = S.workouts.filter((w) => w.endedAt).sort((a, b) => b.startedAt - a.startedAt).slice(0, 30);
+  return `
+    <h1>Training</h1>
+    ${backupBanner()}
+    ${active
+      ? `<a class="btn primary big" href="#/workout/${active.id}">Laufendes Training öffnen</a>`
+      : `<button class="btn primary big" data-action="start-workout">Training starten</button>`}
+    <h2 class="section">Letzte Trainings</h2>
+    ${past.length ? `<div class="list">${past.map(workoutItem).join('')}</div>`
+      : '<p class="empty">Noch keine abgeschlossenen Trainings.</p>'}`;
+}
+
+function workoutItem(w) {
+  const sets = setsOf(w.id);
+  const names = (w.exerciseIds || []).map((id) => byId('exercises', id)?.name).filter(Boolean);
+  return `<a class="item" href="#/workout/${w.id}">
+    <div><strong>${esc(fmtDateLong(w.date))}</strong>
+    <div class="muted small">${esc(names.join(', ') || 'Keine Übungen')}</div></div>
+    <span class="badge">${sets.length} Sätze</span></a>`;
+}
+
+function backupBanner() {
+  if (!S.sets.length) return '';
+  const last = S.settings.lastBackup;
+  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
+  if (days !== null && days < 7) return '';
+  return `<a class="banner" href="#/more">${days === null ? 'Noch kein Backup erstellt.' : `Letztes Backup vor ${days} Tagen.`} Jetzt sichern ›</a>`;
+}
+
+function viewWorkout(id) {
+  const w = byId('workouts', id);
+  if (!w) return notFound();
+  const active = !w.endedAt;
+  const cards = (w.exerciseIds || []).map((eid) => exerciseCard(w, eid)).join('');
+  let duration = '';
+  if (w.endedAt && w.endedAt > w.startedAt && !w.backfilled) {
+    duration = ` · ${Math.round((w.endedAt - w.startedAt) / 60000)} Min.`;
+  }
+  return `
+    <a class="back" href="#/training">‹ Training</a>
+    <h1>${active ? 'Training läuft' : 'Training'}</h1>
+    <p class="muted">${esc(fmtDateLong(w.date))}${duration}</p>
+    ${cards || '<p class="empty">Noch keine Übung. Füge die erste hinzu.</p>'}
+    <button class="btn secondary" data-action="open-picker" data-w="${w.id}">+ Übung hinzufügen</button>
+    ${active
+      ? `<button class="btn primary" data-action="finish-workout" data-w="${w.id}">Training beenden</button>
+         <button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training verwerfen</button>`
+      : `<button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training löschen</button>`}
+    ${ui.picker === w.id ? pickerSheet(w) : ''}`;
+}
+
+function exerciseCard(w, eid) {
+  const e = byId('exercises', eid);
+  const cur = setsOf(w.id, eid);
+  const prev = previousSets(w, eid);
+  const pre = prefill(cur, prev.sets);
+  return `<section class="card ex">
+    <div class="ex-head">
+      <a href="#/exercise/${eid}"><h2>${esc(e?.name || 'Gelöschte Übung')}</h2></a>
+      ${cur.length ? '' : `<button class="icon" data-action="remove-exercise" data-w="${w.id}" data-e="${eid}" aria-label="Übung entfernen">✕</button>`}
+    </div>
+    ${prev.sets.length ? `<p class="hint">Letztes Mal (${fmtDateShort(prev.date)}): ${prev.sets.map(fmtSet).join(' · ')}</p>` : ''}
+    ${cur.length ? `<ol class="sets">${cur.map((s, i) => `<li>
+      <span class="n">${i + 1}</span><span class="v">${fmtNum(s.weight)} kg × ${s.reps}</span>
+      <button class="icon" data-action="delete-set" data-id="${s.id}" aria-label="Satz löschen">✕</button></li>`).join('')}</ol>` : ''}
+    <div class="add-set">
+      <label><span>kg</span><input id="w-${eid}" type="text" inputmode="decimal" autocomplete="off" value="${fmtNum(pre.weight)}"></label>
+      <label><span>Wdh.</span><input id="r-${eid}" type="text" inputmode="numeric" autocomplete="off" value="${pre.reps ?? ''}"></label>
+      <button class="btn primary" data-action="add-set" data-w="${w.id}" data-e="${eid}">+ Satz ${cur.length + 1}</button>
+    </div>
+  </section>`;
+}
+
+function pickerSheet(w) {
+  const used = new Set(w.exerciseIds || []);
+  const list = S.exercises.filter((e) => !e.archived && !used.has(e.id)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const groups = MUSCLE_GROUPS.map((g) => [g, list.filter((e) => e.muscleGroup === g)]).filter(([, l]) => l.length);
+  return `<div class="overlay" data-action="close-picker"></div>
+  <div class="sheet">
+    <div class="sheet-head"><h2>Übung wählen</h2><button class="icon" data-action="close-picker" aria-label="Schließen">✕</button></div>
+    <input id="picker-search" type="search" placeholder="Suchen…" autocomplete="off">
+    <div class="sheet-body">
+      ${groups.map(([g, l]) => `<div class="pick-group"><h3>${g}</h3>
+        ${l.map((e) => `<button class="pick-item" data-action="choose-exercise" data-w="${w.id}" data-e="${e.id}" data-name="${esc(e.name.toLowerCase())}">${esc(e.name)}</button>`).join('')}
+      </div>`).join('') || '<p class="empty">Keine weiteren Übungen im Katalog.</p>'}
+      <div class="card new-ex">
+        <h3>Neue Übung anlegen</h3>
+        <input id="new-ex-name" type="text" placeholder="Name, z. B. Dips" autocomplete="off">
+        <select id="new-ex-group">${MUSCLE_GROUPS.map((g) => `<option>${g}</option>`).join('')}</select>
+        <button class="btn secondary" data-action="create-and-add" data-w="${w.id}">Anlegen und hinzufügen</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function viewExercises() {
+  const active = S.exercises.filter((e) => !e.archived);
+  const archived = S.exercises.filter((e) => e.archived).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const groups = MUSCLE_GROUPS.map((g) => [g, active.filter((e) => e.muscleGroup === g).sort((a, b) => a.name.localeCompare(b.name, 'de'))])
+    .filter(([, l]) => l.length);
+  const item = (e) => `<a class="item" href="#/exercise/${e.id}"><span>${esc(e.name)}</span><span class="muted">›</span></a>`;
+  return `
+    <h1>Übungen</h1>
+    <a class="btn primary" href="#/exercise/new">+ Neue Übung</a>
+    ${!S.exercises.length ? `<p class="empty">Dein Katalog ist leer.</p>
+      <button class="btn secondary" data-action="seed-exercises">${SAMPLE_EXERCISES.length} Beispielübungen anlegen</button>` : ''}
+    ${groups.map(([g, l]) => `<h2 class="section">${g}</h2><div class="list">${l.map(item).join('')}</div>`).join('')}
+    ${archived.length ? `<h2 class="section">Archiviert</h2><div class="list archived">${archived.map(item).join('')}</div>` : ''}`;
+}
+
+function viewExercise(id) {
+  const isNew = id === 'new';
+  const e = isNew ? { name: '', muscleGroup: MUSCLE_GROUPS[0], note: '' } : byId('exercises', id);
+  if (!e) return notFound();
+  let history = '';
+  if (!isNew) {
+    const ws = S.workouts.filter((w) => setsOf(w.id, id).length).sort((a, b) => b.startedAt - a.startedAt);
+    const all = S.sets.filter((s) => s.exerciseId === id);
+    const best = all.reduce((b, s) => (!b || s.weight > b.weight || (s.weight === b.weight && s.reps > b.reps) ? s : b), null);
+    history = `
+      <h2 class="section">Verlauf</h2>
+      ${best ? `<p class="muted">Bestes Gewicht: <strong>${fmtNum(best.weight)} kg × ${best.reps}</strong> · ${ws.length} Trainings</p>` : ''}
+      ${ws.length ? `<table class="history"><thead><tr><th>Datum</th><th>Sätze (kg × Wdh.)</th></tr></thead><tbody>
+        ${ws.map((w) => `<tr><td><a href="#/workout/${w.id}">${fmtDateShort(w.date)}</a></td>
+          <td>${setsOf(w.id, id).map(fmtSet).join(' · ')}</td></tr>`).join('')}
+      </tbody></table>` : '<p class="empty">Noch keine Sätze geloggt.</p>'}`;
+  }
+  const hasSets = !isNew && S.sets.some((s) => s.exerciseId === id);
+  return `
+    <a class="back" href="#/exercises">‹ Übungen</a>
+    <h1>${isNew ? 'Neue Übung' : esc(e.name)}</h1>
+    <div class="card form">
+      <label>Name<input id="ex-name" type="text" value="${esc(e.name)}" autocomplete="off"></label>
+      <label>Muskelgruppe<select id="ex-group">${MUSCLE_GROUPS.map((g) => `<option ${g === e.muscleGroup ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+      <label>Notiz<textarea id="ex-note" rows="2" placeholder="z. B. Sitzhöhe 4">${esc(e.note)}</textarea></label>
+      <button class="btn primary" data-action="save-exercise" data-id="${id}">Speichern</button>
+    </div>
+    ${isNew ? '' : `
+      <button class="btn secondary" data-action="toggle-archive" data-id="${id}">${e.archived ? 'Wiederherstellen' : 'Archivieren'}</button>
+      ${hasSets ? '' : `<button class="btn text danger" data-action="delete-exercise" data-id="${id}">Übung löschen</button>`}`}
+    ${history}`;
+}
+
+function dayStatus(date) {
+  const today = todayKey();
+  if (date > today) return 'future';
+  const steps = dailyValue(date, 'steps');
+  if (steps != null && steps >= stepGoal()) return 'ok';
+  if (date === today) return 'today';
+  return steps == null ? 'none' : 'bad';
+}
+
+function viewCalendar() {
+  const today = todayKey();
+  const month = ui.month || today.slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const offset = (first.getDay() + 6) % 7;
+  const daysInMonth = new Date(y, m, 0).getDate();
+  let cells = '<span class="day blank"></span>'.repeat(offset);
+  let trainings = 0; let ok = 0; let counted = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const k = `${month}-${pad(d)}`;
+    const status = dayStatus(k);
+    const trained = workoutsOn(k).some((w) => setsOf(w.id).length);
+    if (trained) trainings++;
+    if (status === 'ok') ok++;
+    if (status === 'ok' || status === 'bad') counted++;
+    cells += `<a class="day ${status}${k === today ? ' is-today' : ''}" href="#/day/${k}">
+      <span class="num">${d}</span>${trained ? '<span class="dot"></span>' : ''}</a>`;
+  }
+  const prev = dateKey(new Date(y, m - 2, 1)).slice(0, 7);
+  const next = dateKey(new Date(y, m, 1)).slice(0, 7);
+  return `
+    <h1>Kalender</h1>
+    <div class="month-nav">
+      <button class="icon" data-action="month" data-m="${prev}" aria-label="Vorheriger Monat">‹</button>
+      <strong>${MONTHS[m - 1]} ${y}</strong>
+      <button class="icon" data-action="month" data-m="${next}" aria-label="Nächster Monat">›</button>
+    </div>
+    <div class="cal">${WEEKDAYS.map((w) => `<span class="wd">${w}</span>`).join('')}${cells}</div>
+    <div class="legend">
+      <span><i class="ring ok"></i>Ziel erreicht</span><span><i class="ring bad"></i>verfehlt</span>
+      <span><i class="ring none"></i>kein Wert</span><span><i class="dot"></i>Training</span>
+    </div>
+    <p class="muted">${trainings} ${trainings === 1 ? "Training" : "Trainings"} · Schrittziel an ${ok} von ${counted} eingetragenen Tagen erreicht</p>
+    <a class="btn primary" href="#/day/${today}">Heute eintragen</a>`;
+}
+
+function viewDay(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return notFound();
+  const steps = dailyValue(date, 'steps');
+  const weight = dailyValue(date, 'weight');
+  const goal = stepGoal();
+  const status = dayStatus(date);
+  const ws = workoutsOn(date);
+  const statusText = {
+    ok: `Schrittziel erreicht (${fmtNum(goal)})`,
+    bad: `Schrittziel verfehlt – ${fmtNum(goal - steps)} fehlten`,
+    today: steps == null ? 'Heute noch keine Schritte eingetragen' : `Noch ${fmtNum(goal - steps)} Schritte bis zum Ziel`,
+    none: 'Keine Schritte eingetragen',
+    future: '',
+  }[status];
+  return `
+    <a class="back" href="#/calendar">‹ Kalender</a>
+    <div class="day-nav">
+      <a class="icon" href="#/day/${addDays(date, -1)}" aria-label="Vortag">‹</a>
+      <h1>${esc(parseDate(date).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long' }))}</h1>
+      <a class="icon" href="#/day/${addDays(date, 1)}" aria-label="Nächster Tag">›</a>
+    </div>
+    ${statusText ? `<p class="status ${status}">${statusText}</p>` : ''}
+    <div class="card form">
+      <label>Schritte<input id="d-steps" type="text" inputmode="numeric" value="${steps ?? ''}" placeholder="z. B. 6500" autocomplete="off"></label>
+      <label>Körpergewicht (kg)<input id="d-weight" type="text" inputmode="decimal" value="${fmtNum(weight)}" placeholder="z. B. 82,5" autocomplete="off"></label>
+      <button class="btn primary" data-action="save-day" data-date="${date}">Speichern</button>
+    </div>
+    <h2 class="section">Training</h2>
+    ${ws.length ? `<div class="list">${ws.map(workoutItem).join('')}</div>` : '<p class="empty">Kein Training an diesem Tag.</p>'}
+    ${date <= todayKey() ? `<button class="btn secondary" data-action="backfill-workout" data-date="${date}">Training nachtragen</button>` : ''}`;
+}
+
+function viewMore() {
+  const last = S.settings.lastBackup;
+  return `
+    <h1>Mehr</h1>
+    <h2 class="section">Ziele</h2>
+    <div class="card form">
+      <label>Tägliches Schrittziel<input id="goal" type="text" inputmode="numeric" value="${stepGoal()}" autocomplete="off"></label>
+      <button class="btn primary" data-action="save-goal">Speichern</button>
+    </div>
+    <h2 class="section">Erinnerung um 20 Uhr</h2>
+    <a class="item card-link" href="#/shortcut"><span>Kurzbefehl einrichten – Anleitung</span><span class="muted">›</span></a>
+    <h2 class="section">Backup</h2>
+    <p class="muted">${last ? `Letztes Backup: ${new Date(last).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Noch kein Backup erstellt.'}
+      Lege das Backup in iCloud Drive ab („In Dateien sichern“), am besten einmal pro Woche.</p>
+    <button class="btn primary" data-action="export-json">Backup erstellen</button>
+    <button class="btn secondary" data-action="export-csv">Trainings als Tabelle (CSV)</button>
+    <label class="btn secondary file-btn">Backup wiederherstellen<input id="import-file" type="file" accept=".json,application/json"></label>
+    <h2 class="section">Info</h2>
+    <div class="card">
+      <div class="row"><span>Version</span><strong>${APP_VERSION}</strong></div>
+      <div class="row"><span>Daten dauerhaft gespeichert</span><strong id="persist">…</strong></div>
+      <div class="row"><span>Übungen / Trainings / Sätze</span><strong>${S.exercises.length} / ${S.workouts.length} / ${S.sets.length}</strong></div>
+    </div>
+    <p class="muted small">Öffne die App immer über das Icon auf dem Home-Bildschirm. Safari selbst hat einen getrennten Speicher.</p>`;
+}
+
+function viewShortcut() {
+  const goal = stepGoal();
+  return `
+    <a class="back" href="#/more">‹ Mehr</a>
+    <h1>Erinnerung einrichten</h1>
+    <p class="muted">Die Kurzbefehle-App prüft jeden Abend deine Schritte aus Apple Health und meldet sich nur, wenn du unter ${fmtNum(goal)} liegst. Das richtest du einmal ein, es braucht kein Internet.</p>
+    <ol class="steps">
+      <li>Öffne die App <strong>Kurzbefehle</strong> und tippe unten auf <strong>Automation</strong>, dann oben rechts auf <strong>+</strong>.</li>
+      <li>Wähle <strong>Tageszeit</strong>, stelle <strong>20:00</strong> und <strong>Täglich</strong> ein und wähle <strong>Sofort ausführen</strong>. Tippe auf <strong>Weiter</strong>.</li>
+      <li>Tippe auf <strong>Neue leere Automation</strong>.</li>
+      <li>Füge die Aktion <strong>Health-Messungen suchen</strong> hinzu. Tippe auf den Typ und wähle <strong>Schritte</strong>. Füge den Filter <strong>Startdatum ist heute</strong> hinzu.</li>
+      <li>Füge die Aktion <strong>Statistik berechnen</strong> hinzu und wähle <strong>Summe</strong>.</li>
+      <li>Füge <strong>Wenn</strong> hinzu: <em>Statistik</em> <strong>ist kleiner als</strong> <strong>${goal}</strong>.</li>
+      <li>Ziehe die Aktion <strong>Mitteilung anzeigen</strong> zwischen „Wenn“ und „Sonst“. Text zum Beispiel: <em>„Schrittziel verfehlt – noch eine Runde gehen?“</em></li>
+      <li>Lösche den Teil <strong>Sonst</strong>, falls er leer bleibt, und tippe auf <strong>Fertig</strong>.</li>
+      <li>Teste es: Tippe die Automation an und dann auf ▶︎. Beim ersten Mal fragt iOS nach dem Zugriff auf Health. Erlaube ihn.</li>
+    </ol>
+    <p class="muted small">Je nach iOS-Version heißen die Aktionen leicht anders. Suche dann einfach nach „Health“, „Statistik“ und „Mitteilung“. Uhrzeit und Ziel änderst du direkt in der Automation.</p>`;
+}
+
+function notFound() {
+  return '<a class="back" href="#/training">‹ Zurück</a><h1>Nicht gefunden</h1><p class="empty">Diesen Eintrag gibt es nicht mehr.</p>';
+}
+
+// ---------- Rendern ----------
+const app = document.getElementById('app');
+let lastHash = null;
+
+function route() {
+  const parts = (location.hash || '#/training').replace(/^#\/?/, '').split('/');
+  return [parts[0] || 'training', decodeURIComponent(parts[1] || '')];
+}
+
+function render() {
+  const [page, arg] = route();
+  const views = {
+    training: viewTraining, workout: () => viewWorkout(arg), exercises: viewExercises, exercise: () => viewExercise(arg),
+    calendar: viewCalendar, day: () => viewDay(arg), more: viewMore, shortcut: viewShortcut,
+  };
+  const keepScroll = location.hash === lastHash;
+  const y = window.scrollY;
+  app.innerHTML = (views[page] || viewTraining)();
+  window.scrollTo(0, keepScroll ? y : 0);
+  lastHash = location.hash;
+
+  const tab = { workout: 'training', exercise: 'exercises', day: 'calendar', shortcut: 'more' }[page] || page;
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
+
+  if (page === 'more') {
+    const el = document.getElementById('persist');
+    if (navigator.storage?.persisted) navigator.storage.persisted().then((p) => { el.textContent = p ? 'ja' : 'nein'; });
+    else el.textContent = 'unbekannt';
+  }
+}
+
+// ---------- Aktionen ----------
+const actions = {
+  async 'start-workout'() {
+    const w = { id: uuid(), date: todayKey(), startedAt: Date.now(), endedAt: null, exerciseIds: [], note: '' };
+    await save('workouts', w);
+    go(`#/workout/${w.id}`);
+  },
+  async 'backfill-workout'(el) {
+    const date = el.dataset.date;
+    const t = parseDate(date).getTime() + 12 * 3600000;
+    const w = { id: uuid(), date, startedAt: t, endedAt: t, backfilled: true, exerciseIds: [], note: '' };
+    await save('workouts', w);
+    go(`#/workout/${w.id}`);
+  },
+  'open-picker'(el) { ui.picker = el.dataset.w; render(); },
+  'close-picker'() { ui.picker = null; render(); },
+  async 'choose-exercise'(el) {
+    const w = byId('workouts', el.dataset.w);
+    w.exerciseIds = [...(w.exerciseIds || []), el.dataset.e];
+    ui.picker = null;
+    await save('workouts', w);
+    render();
+  },
+  async 'create-and-add'(el) {
+    const name = document.getElementById('new-ex-name').value.trim();
+    if (!name) return toast('Bitte einen Namen eingeben');
+    const e = { id: uuid(), name, muscleGroup: document.getElementById('new-ex-group').value, note: '', archived: false };
+    await save('exercises', e);
+    const w = byId('workouts', el.dataset.w);
+    w.exerciseIds = [...(w.exerciseIds || []), e.id];
+    ui.picker = null;
+    await save('workouts', w);
+    render();
+  },
+  async 'remove-exercise'(el) {
+    const w = byId('workouts', el.dataset.w);
+    w.exerciseIds = (w.exerciseIds || []).filter((id) => id !== el.dataset.e);
+    await save('workouts', w);
+    render();
+  },
+  async 'add-set'(el) {
+    const { w: workoutId, e: exerciseId } = el.dataset;
+    const weight = parseNum(document.getElementById(`w-${exerciseId}`).value);
+    const reps = parseNum(document.getElementById(`r-${exerciseId}`).value);
+    if (Number.isNaN(weight) || (weight != null && weight < 0)) return toast('Gewicht ungültig');
+    if (reps == null || Number.isNaN(reps) || reps <= 0 || !Number.isInteger(reps)) return toast('Bitte Wiederholungen eingeben');
+    const order = setsOf(workoutId).reduce((m, s) => Math.max(m, s.order), 0) + 1;
+    await save('sets', { id: uuid(), workoutId, exerciseId, order, weight: weight ?? 0, reps, isWarmup: false });
+    if (navigator.vibrate) navigator.vibrate(10);
+    render();
+  },
+  async 'delete-set'(el) {
+    const s = byId('sets', el.dataset.id);
+    if (!s || !confirm(`Satz ${fmtNum(s.weight)} kg × ${s.reps} löschen?`)) return;
+    await remove('sets', s);
+    render();
+  },
+  async 'finish-workout'(el) {
+    const w = byId('workouts', el.dataset.w);
+    if (!setsOf(w.id).length) {
+      if (!confirm('Noch keine Sätze erfasst. Training verwerfen?')) return;
+      await remove('workouts', w);
+      return go('#/training');
+    }
+    w.endedAt = Date.now();
+    await save('workouts', w);
+    toast('Training gespeichert');
+    go('#/training');
+  },
+  async 'delete-workout'(el) {
+    const w = byId('workouts', el.dataset.w);
+    const n = setsOf(w.id).length;
+    if (n && !confirm(`Training mit ${n} Sätzen endgültig löschen?`)) return;
+    for (const s of setsOf(w.id)) await remove('sets', s);
+    await remove('workouts', w);
+    go('#/training');
+  },
+  async 'seed-exercises'() {
+    for (const [name, muscleGroup] of SAMPLE_EXERCISES) {
+      await save('exercises', { id: uuid(), name, muscleGroup, note: '', archived: false });
+    }
+    render();
+  },
+  async 'save-exercise'(el) {
+    const name = document.getElementById('ex-name').value.trim();
+    if (!name) return toast('Bitte einen Namen eingeben');
+    const isNew = el.dataset.id === 'new';
+    const e = isNew ? { id: uuid(), archived: false } : byId('exercises', el.dataset.id);
+    Object.assign(e, { name, muscleGroup: document.getElementById('ex-group').value, note: document.getElementById('ex-note').value.trim() });
+    await save('exercises', e);
+    toast('Gespeichert');
+    if (isNew) go('#/exercises'); else render();
+  },
+  async 'toggle-archive'(el) {
+    const e = byId('exercises', el.dataset.id);
+    e.archived = !e.archived;
+    await save('exercises', e);
+    toast(e.archived ? 'Archiviert' : 'Wiederhergestellt');
+    render();
+  },
+  async 'delete-exercise'(el) {
+    const e = byId('exercises', el.dataset.id);
+    if (!confirm(`„${e.name}“ löschen?`)) return;
+    for (const w of S.workouts.filter((x) => x.exerciseIds?.includes(e.id))) {
+      w.exerciseIds = w.exerciseIds.filter((id) => id !== e.id);
+      await save('workouts', w);
+    }
+    await remove('exercises', e);
+    go('#/exercises');
+  },
+  month(el) { ui.month = el.dataset.m; render(); },
+  async 'save-day'(el) {
+    const date = el.dataset.date;
+    const steps = parseNum(document.getElementById('d-steps').value);
+    const weight = parseNum(document.getElementById('d-weight').value);
+    if (Number.isNaN(steps) || (steps != null && (steps < 0 || !Number.isInteger(steps)))) return toast('Schritte ungültig');
+    if (Number.isNaN(weight) || (weight != null && weight <= 0)) return toast('Gewicht ungültig');
+    for (const [metricKey, value] of [['steps', steps], ['weight', weight]]) {
+      const existing = S.dailyValues.find((v) => v.date === date && v.metricKey === metricKey);
+      if (value == null) { if (existing) await remove('dailyValues', existing); } else {
+        await save('dailyValues', { date, metricKey, value, source: 'manual' });
+      }
+    }
+    toast('Gespeichert');
+    render();
+  },
+  async 'save-goal'() {
+    const g = parseNum(document.getElementById('goal').value);
+    if (!g || Number.isNaN(g) || g < 1 || !Number.isInteger(g)) return toast('Ziel ungültig');
+    await setSetting('stepGoal', g);
+    toast('Ziel gespeichert');
+    render();
+  },
+  'export-json'() {
+    const data = { app: 'fitness', schema: 1, exportedAt: new Date().toISOString(), data: {
+      exercises: S.exercises, workouts: S.workouts, sets: S.sets, dailyValues: S.dailyValues,
+      settings: Object.entries(S.settings).map(([key, value]) => ({ key, value })),
+    } };
+    shareFile(`fitness-backup-${todayKey()}.json`, JSON.stringify(data, null, 1), 'application/json')
+      .then(async (ok) => { if (ok) { await setSetting('lastBackup', Date.now()); render(); } });
+  },
+  'export-csv'() {
+    const rows = [['Datum', 'Übung', 'Muskelgruppe', 'Satz', 'Gewicht (kg)', 'Wiederholungen']];
+    const ws = [...S.workouts].sort((a, b) => a.startedAt - b.startedAt);
+    for (const w of ws) {
+      for (const eid of w.exerciseIds || []) {
+        const e = byId('exercises', eid);
+        setsOf(w.id, eid).forEach((s, i) => rows.push([w.date, e?.name ?? '', e?.muscleGroup ?? '', i + 1, fmtNum(s.weight), s.reps]));
+      }
+    }
+    const csv = '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+    shareFile(`fitness-trainings-${todayKey()}.csv`, csv, 'text/csv');
+  },
+};
+
+async function shareFile(name, text, type) {
+  const file = new File([text], name, { type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return true;
+    } catch (err) {
+      if (err.name === 'AbortError') return false;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
+}
+
+async function importBackup(file) {
+  let parsed;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch {
+    return toast('Datei ist kein gültiges Backup');
+  }
+  const d = parsed?.data;
+  if (parsed?.app !== 'fitness' || !d || !['exercises', 'workouts', 'sets', 'dailyValues'].every((k) => Array.isArray(d[k]))) {
+    return toast('Datei ist kein gültiges Backup');
+  }
+  const when = parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString('de-DE') : 'unbekannt';
+  if (!confirm(`Backup vom ${when} mit ${d.workouts.length} Trainings laden?\n\nAlle aktuellen Daten in der App werden dadurch ersetzt.`)) return;
+  await db.replaceAll({ ...d, settings: Array.isArray(d.settings) ? d.settings : [] });
+  await load();
+  toast('Backup wiederhergestellt');
+  render();
+}
+
+// ---------- Ereignisse ----------
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-action]');
+  if (!el) return;
+  const fn = actions[el.dataset.action];
+  if (!fn) return;
+  ev.preventDefault();
+  try {
+    await fn(el);
+  } catch (err) {
+    console.error(err);
+    toast('Fehler: ' + err.message);
+  }
+});
+
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'picker-search') {
+    const q = ev.target.value.trim().toLowerCase();
+    document.querySelectorAll('.pick-item').forEach((b) => { b.hidden = !b.dataset.name.includes(q); });
+    document.querySelectorAll('.pick-group').forEach((g) => { g.hidden = !g.querySelector('.pick-item:not([hidden])'); });
+  }
+});
+
+document.addEventListener('change', (ev) => {
+  if (ev.target.id === 'import-file' && ev.target.files[0]) {
+    importBackup(ev.target.files[0]);
+    ev.target.value = '';
+  }
+});
+
+// Beim Antippen eines Zahlenfelds den Inhalt markieren, damit man direkt überschreiben kann.
+document.addEventListener('focusin', (ev) => {
+  if (ev.target.matches('input[inputmode]')) setTimeout(() => ev.target.select(), 0);
+});
+
+// Ein nachgetragenes Training ohne Sätze wird beim Verlassen wieder entfernt.
+window.addEventListener('hashchange', async (ev) => {
+  ui.picker = null;
+  const left = new URL(ev.oldURL).hash.match(/^#\/workout\/(.+)$/);
+  const w = left && byId('workouts', decodeURIComponent(left[1]));
+  if (w && w.endedAt && !setsOf(w.id).length && !location.hash.startsWith(`#/workout/${w.id}`)) {
+    await remove('workouts', w);
+  }
+  render();
+});
+
+// ---------- Start ----------
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if (navigator.storage?.persist) navigator.storage.persist();
+
+load().then(render).catch((err) => {
+  app.innerHTML = `<h1>Fehler</h1><p>Die Daten konnten nicht geladen werden: ${esc(err.message)}</p>`;
+});

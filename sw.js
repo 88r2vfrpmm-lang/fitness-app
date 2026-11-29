@@ -1,11 +1,12 @@
 // Service Worker: holt Dateien aus dem Netz, wenn online,
 // und nutzt die gespeicherte Kopie, wenn offline.
-const CACHE = 'fitness-v1';
+const CACHE = 'fitness-1.0.0';
 const FILES = [
   './',
   'index.html',
   'style.css',
-  'app.js',
+  'js/app.js',
+  'js/db.js',
   'manifest.webmanifest',
   'icons/apple-touch-icon.png',
   'icons/icon-192.png',
