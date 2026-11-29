@@ -1,7 +1,9 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.10.1';
-const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
+const APP_VERSION = '1.10.2';
+const MUSCLE_GROUPS = ['Beine', 'Rücken', 'Brust', 'Bizeps', 'Trizeps', 'Schultern', 'Core'];
+// Frühere Muskelgruppen werden beim Laden umgestellt (Wunsch vom 29.11.2026: Po gehört zu Beine).
+const OLD_GROUPS = { Po: 'Beine', Bauch: 'Core', Ganzkörper: 'Core', Sonstiges: 'Core' };
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
   ['Kreuzheben', 'Rücken'], ['Latzug', 'Rücken'], ['Rudern am Kabel', 'Rücken'],
@@ -31,6 +33,10 @@ async function load() {
     await save('templates', { id: uuid(), name: 'Standard-Training', exerciseIds: S.settings.template });
   }
   if (S.settings.template) await setSetting('template', null);
+  // Übungen mit einer nicht mehr vorhandenen Muskelgruppe umstellen (auch nach Backup-Import).
+  for (const e of S.exercises.filter((x) => !MUSCLE_GROUPS.includes(x.muscleGroup))) {
+    await save('exercises', { ...e, muscleGroup: OLD_GROUPS[e.muscleGroup] || 'Core' });
+  }
   // Einmalig (Wunsch vom 29.11.2026): vergangene November-Tage ohne Wert mit 4000 Schritten füllen.
   if (!S.settings.seededNov2026) {
     for (let d = 1; d <= 30; d++) {
