@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -149,14 +149,34 @@ function toast(msg) {
 
 const go = (hash) => { location.hash = hash; };
 
+// ---------- Bausteine für ein einheitliches Aussehen ----------
+const ICONS = {
+  refresh: '<path d="M19.5 10A7.5 7.5 0 0 0 6 6.5L4.5 8"/><path d="M4.5 4v4h4"/><path d="M4.5 14A7.5 7.5 0 0 0 18 17.5l1.5-1.5"/><path d="M19.5 20v-4h-4"/>',
+  paste: '<rect x="5.5" y="4.5" width="13" height="16" rx="2"/><path d="M9 4.5h6v3H9z"/><path d="M9 12h6M9 15.5h4"/>',
+  bolt: '<path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12z"/>',
+  download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
+  upload: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/>',
+  table: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M10 10v9"/>',
+  play: '<path d="M8 5.5v13l10-6.5z"/>',
+  alert: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/>',
+};
+const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const icoBox = (name, accent = false) => `<span class="ico${accent ? ' accent' : ''}">${icon(name)}</span>`;
+const CHEV = '<span class="chev">›</span>';
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Kopf eines Abschnitts: Titel, kleine Unterzeile, rechts optional ein Button
+const secHead = (title, sub = '', action = '') => `<div class="sec-head">
+  <div><h2>${title}</h2>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${action}</div>`;
+const fmtDateTime = (ms) => new Date(ms).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+
 // ---------- Ansichten ----------
 function workoutItem(w) {
   const sets = setsOf(w.id);
   const t = byId('templates', w.templateId);
   return `<a class="item" href="#/workout/${w.id}">
-    <div><strong>${esc(t ? t.name : fmtDateLong(w.date))}</strong>
-    <div class="muted small">${esc(exNames(w.exerciseIds || []) || 'Keine Übungen')}</div></div>
-    <span class="badge">${sets.length} ${sets.length === 1 ? "Satz" : "Sätze"}</span></a>`;
+    <div class="grow"><strong>${esc(t ? t.name : 'Freies Training')}</strong>
+    <span class="sub clamp">${esc(exNames(w.exerciseIds || []) || 'Keine Übungen')}</span></div>
+    <span class="chip">${plural(sets.length, 'Satz', 'Sätze')}</span>${CHEV}</a>`;
 }
 
 function backupBanner() {
@@ -164,7 +184,7 @@ function backupBanner() {
   const last = S.settings.lastBackup;
   const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
   if (days !== null && days < 7) return '';
-  return `<a class="banner" href="#/more">${days === null ? 'Noch kein Backup erstellt.' : `Letztes Backup vor ${days} Tagen.`} Jetzt sichern ›</a>`;
+  return `<a class="banner" href="#/more">${icon('alert')}<span class="grow">${days === null ? 'Noch kein Backup erstellt.' : `Letztes Backup vor ${days} Tagen.`} Jetzt sichern</span>${CHEV}</a>`;
 }
 
 function viewWorkout(id) {
@@ -181,18 +201,20 @@ function viewWorkout(id) {
   return `
     <a class="back" href="#/home" data-action="back">‹ Zurück</a>
     <h1>${esc(tpl ? tpl.name : 'Training')}</h1>
-    <p class="muted">${active ? 'Läuft · ' : ''}${esc(fmtDateLong(w.date))}${duration}</p>
+    <p class="meta">${active ? 'Läuft · ' : ''}${esc(fmtDateLong(w.date))}${duration}</p>
     ${cards || '<p class="empty">Noch keine Übung. Füge die erste hinzu.</p>'}
     <button class="btn secondary" data-action="open-picker" data-kind="workout" data-id="${w.id}">+ Übung hinzufügen</button>
     ${tpl && ids.length && ids.join() !== tplExercises(tpl).join()
       ? `<button class="btn text" data-action="update-template" data-w="${w.id}">Übungen in „${esc(tpl.name)}“ übernehmen</button>` : ''}
     ${!tpl && ids.length
       ? `<button class="btn text" data-action="save-as-template" data-w="${w.id}">Als neues Training speichern</button>` : ''}
+    <div class="footer-actions">
     ${active
       ? `<button class="btn primary" data-action="finish-workout" data-w="${w.id}">Training beenden</button>
          <button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training verwerfen</button>`
       : `<button class="btn primary" data-action="back">Fertig</button>
          <button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training löschen</button>`}
+    </div>
     ${ui.picker?.kind === 'workout' && ui.picker.id === w.id ? pickerSheet('workout', w.id, ids) : ''}`;
 }
 
@@ -206,7 +228,7 @@ function exerciseCard(w, eid) {
   if ((w.doneIds || []).includes(eid) && cur.length) {
     return `<section class="card ex done">
       <div class="ex-head">
-        <div><h2>${name}</h2><p class="hint">${cur.length} ${cur.length === 1 ? 'Satz' : 'Sätze'}: ${cur.map(fmtSet).join(' · ')}</p></div>
+        <div><h2>${name}</h2><p class="hint">${plural(cur.length, 'Satz', 'Sätze')}: ${cur.map(fmtSet).join(' · ')}</p></div>
         <button class="done-btn on" data-action="toggle-done" data-w="${w.id}" data-e="${eid}" aria-label="Übung wieder öffnen">✓</button>
       </div>
     </section>`;
@@ -230,6 +252,16 @@ function exerciseCard(w, eid) {
   </section>`;
 }
 
+// Formular „Neue Übung anlegen“, eingeklappt, damit Listen übersichtlich bleiben.
+function newExerciseForm(kind, targetId, label) {
+  return `<details class="new-ex">
+    <summary>+ Neue Übung anlegen</summary>
+    <input id="new-ex-name" type="text" placeholder="Name, z. B. Dips" autocomplete="off">
+    <select id="new-ex-group">${MUSCLE_GROUPS.map((g) => `<option>${g}</option>`).join('')}</select>
+    <button class="btn secondary" data-action="create-and-add" data-kind="${kind}" data-id="${targetId}">${label}</button>
+  </details>`;
+}
+
 function pickerSheet(kind, targetId, usedIds) {
   const used = new Set(usedIds);
   const list = S.exercises.filter((e) => !e.archived && !used.has(e.id)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
@@ -239,15 +271,10 @@ function pickerSheet(kind, targetId, usedIds) {
     <div class="sheet-head"><h2>Übung wählen</h2><button class="icon" data-action="close-picker" aria-label="Schließen">✕</button></div>
     <input id="picker-search" type="search" placeholder="Suchen…" autocomplete="off">
     <div class="sheet-body">
-      ${groups.map(([g, l]) => `<div class="pick-group"><h3>${g}</h3>
+      ${groups.map(([g, l]) => `<div class="pick-group"><h3 class="group">${g}</h3>
         ${l.map((e) => `<button class="pick-item" data-action="choose-exercise" data-kind="${kind}" data-id="${targetId}" data-e="${e.id}" data-name="${esc(e.name.toLowerCase())}">${esc(e.name)}</button>`).join('')}
       </div>`).join('') || '<p class="empty">Keine weiteren Übungen im Katalog.</p>'}
-      <div class="card new-ex">
-        <h3>Neue Übung anlegen</h3>
-        <input id="new-ex-name" type="text" placeholder="Name, z. B. Dips" autocomplete="off">
-        <select id="new-ex-group">${MUSCLE_GROUPS.map((g) => `<option>${g}</option>`).join('')}</select>
-        <button class="btn secondary" data-action="create-and-add" data-kind="${kind}" data-id="${targetId}">Anlegen und hinzufügen</button>
-      </div>
+      ${newExerciseForm(kind, targetId, 'Anlegen und hinzufügen')}
     </div>
   </div>`;
 }
@@ -257,30 +284,23 @@ function viewExercises() {
   const archived = S.exercises.filter((e) => e.archived).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const groups = MUSCLE_GROUPS.map((g) => [g, active.filter((e) => e.muscleGroup === g).sort((a, b) => a.name.localeCompare(b.name, 'de'))])
     .filter(([, l]) => l.length);
-  const item = (e) => `<a class="item" href="#/exercise/${e.id}"><span>${esc(e.name)}</span><span class="muted">›</span></a>`;
+  const item = (e) => `<a class="item" href="#/exercise/${e.id}"><span>${esc(e.name)}</span>${CHEV}</a>`;
   const tpls = sortedTemplates();
-  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   return `
     <h1>Übungen</h1>
-    <section class="block-panel trainings">
-      <div class="panel-head">
-        <div><h2>Meine Trainings</h2><span class="muted small">${count(tpls.length, 'Training', 'Trainings')}</span></div>
-        <button class="pill" data-action="new-template">+ Training</button>
-      </div>
+    <section class="panel soft">
+      ${secHead('Meine Trainings', plural(tpls.length, 'Training', 'Trainings'), '<button class="pill" data-action="new-template">+ Training</button>')}
       ${tpls.length ? `<div class="tpl-cards">${tpls.map((t) => {
         const ex = tplExercises(t);
         return `<a class="tpl-card" href="#/template/${t.id}">
           <div class="grow"><strong>${esc(t.name)}</strong>
-            <div class="muted small clamp">${esc(exNames(ex) || 'Noch keine Übungen')}</div></div>
-          <span class="chip">${ex.length}</span><span class="muted">›</span></a>`;
+            <span class="sub clamp">${esc(exNames(ex) || 'Noch keine Übungen')}</span></div>
+          <span class="chip">${ex.length}</span>${CHEV}</a>`;
       }).join('')}</div>`
-      : '<p class="muted small">Lege Trainings wie „Ganzkörper“ oder „Oberkörper“ an. Beim Start wählst du eins aus und alle Übungen sind schon drin.</p>'}
+      : '<p class="small">Lege Trainings wie „Ganzkörper“ oder „Oberkörper“ an. Beim Start wählst du eins aus und alle Übungen sind schon drin.</p>'}
     </section>
-    <section class="block-panel catalog">
-      <div class="panel-head">
-        <div><h2>Übungskatalog</h2><span class="muted small">${count(active.length, 'Übung', 'Übungen')}</span></div>
-        <a class="pill" href="#/exercise/new">+ Übung</a>
-      </div>
+    <section class="panel outline">
+      ${secHead('Übungskatalog', plural(active.length, 'Übung', 'Übungen'), '<a class="pill" href="#/exercise/new">+ Übung</a>')}
       ${!S.exercises.length ? `<p class="empty">Dein Katalog ist leer.</p>
         <button class="btn secondary" data-action="seed-exercises">${SAMPLE_EXERCISES.length} Beispielübungen anlegen</button>` : ''}
       ${groups.map(([g, l]) => `<h3 class="group">${g}</h3><div class="list">${l.map(item).join('')}</div>`).join('')}
@@ -298,12 +318,17 @@ function viewExercise(id) {
     const all = S.sets.filter((s) => s.exerciseId === id);
     const best = all.reduce((b, s) => (!b || s.weight > b.weight || (s.weight === b.weight && s.reps > b.reps) ? s : b), null);
     history = `
-      <h2 class="section">Verlauf</h2>
-      ${best ? `<p class="muted">Bestes Gewicht: <strong>${fmtNum(best.weight)} kg × ${best.reps}</strong> · ${ws.length} Trainings</p>` : ''}
-      ${ws.length ? `<table class="history"><thead><tr><th>Datum</th><th>Sätze (kg × Wdh.)</th></tr></thead><tbody>
-        ${ws.map((w) => `<tr><td><a href="#/workout/${w.id}">${fmtDateShort(w.date)}</a></td>
-          <td>${setsOf(w.id, id).map(fmtSet).join(' · ')}</td></tr>`).join('')}
-      </tbody></table>` : '<p class="empty">Noch keine Sätze geloggt.</p>'}`;
+      <section class="sec">
+        ${secHead('Verlauf')}
+        ${best ? `<div class="stats two">
+          <div class="stat"><strong>${fmtNum(best.weight)} kg × ${best.reps}</strong><span>Bestes Gewicht</span></div>
+          <div class="stat"><strong>${ws.length}</strong><span>${ws.length === 1 ? 'Training' : 'Trainings'}</span></div>
+        </div>` : ''}
+        ${ws.length ? `<table class="history"><thead><tr><th>Datum</th><th>Sätze (kg × Wdh.)</th></tr></thead><tbody>
+          ${ws.map((w) => `<tr><td><a href="#/workout/${w.id}">${fmtDateShort(w.date)}</a></td>
+            <td>${setsOf(w.id, id).map(fmtSet).join(' · ')}</td></tr>`).join('')}
+        </tbody></table>` : '<p class="empty">Noch keine Sätze geloggt.</p>'}
+      </section>`;
   }
   const hasSets = !isNew && S.sets.some((s) => s.exerciseId === id);
   return `
@@ -315,10 +340,11 @@ function viewExercise(id) {
       <label>Notiz<textarea id="ex-note" rows="2" placeholder="z. B. Sitzhöhe 4">${esc(e.note)}</textarea></label>
       <button class="btn primary" data-action="save-exercise" data-id="${id}">Speichern</button>
     </div>
-    ${isNew ? '' : `
-      <button class="btn secondary" data-action="toggle-archive" data-id="${id}">${e.archived ? 'Wiederherstellen' : 'Archivieren'}</button>
-      ${hasSets ? '' : `<button class="btn text danger" data-action="delete-exercise" data-id="${id}">Übung löschen</button>`}`}
-    ${history}`;
+    ${history}
+    ${isNew ? '' : `<div class="footer-actions">
+      <button class="btn text" data-action="toggle-archive" data-id="${id}">${e.archived ? 'Aus dem Archiv holen' : 'Übung archivieren'}</button>
+      ${hasSets ? '' : `<button class="btn text danger" data-action="delete-exercise" data-id="${id}">Übung löschen</button>`}
+    </div>`}`;
 }
 
 function viewTemplate(id) {
@@ -327,28 +353,26 @@ function viewTemplate(id) {
   const ids = tplExercises(t);
   return `
     <a class="back" href="#/exercises">‹ Übungen</a>
-    <h1>${esc(t.name)}</h1>
-    <div class="card form">
-      <label>Name<input id="tpl-name" type="text" value="${esc(t.name)}" autocomplete="off"></label>
-      <button class="btn secondary" data-action="rename-template" data-t="${t.id}">Name speichern</button>
+    <div class="title-row">
+      <h1>${esc(t.name)}</h1>
+      <button class="pill ghost" data-action="rename-template" data-t="${t.id}">Umbenennen</button>
     </div>
-    <h2 class="section">Übungen in diesem Training</h2>
-    ${ids.length ? `<div class="list">${ids.map((eid, i) => `<div class="item tpl">
-      <a href="#/exercise/${eid}" class="grow">${i + 1}. ${esc(byId('exercises', eid).name)}</a>
-      <button class="icon" data-action="tpl-move" data-t="${t.id}" data-id="${eid}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
-      <button class="icon" data-action="tpl-move" data-t="${t.id}" data-id="${eid}" data-dir="1" ${i === ids.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
-      <button class="icon" data-action="tpl-remove" data-t="${t.id}" data-id="${eid}" aria-label="Entfernen">✕</button></div>`).join('')}</div>`
-      : '<p class="empty">Noch keine Übungen. Kreuze unten an, was dazugehört.</p>'}
-    ${ids.length && !S.workouts.some((w) => !w.endedAt)
-      ? `<button class="btn primary" data-action="start-workout" data-t="${t.id}">Dieses Training jetzt starten</button>` : ''}
-    <h2 class="section">Übungen auswählen</h2>
-    ${checklist(t, ids)}
-    <div class="card new-ex">
-      <h3>Neue Übung anlegen</h3>
-      <input id="new-ex-name" type="text" placeholder="Name, z. B. Dips" autocomplete="off">
-      <select id="new-ex-group">${MUSCLE_GROUPS.map((g) => `<option>${g}</option>`).join('')}</select>
-      <button class="btn secondary" data-action="create-and-add" data-kind="template" data-id="${t.id}">Anlegen und ankreuzen</button>
-    </div>
+    <section class="panel soft">
+      ${secHead('Ablauf', plural(ids.length, 'Übung', 'Übungen'))}
+      ${ids.length ? `<div class="list">${ids.map((eid, i) => `<div class="item tpl">
+        <a href="#/exercise/${eid}" class="grow">${i + 1}. ${esc(byId('exercises', eid).name)}</a>
+        <button class="icon" data-action="tpl-move" data-t="${t.id}" data-id="${eid}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
+        <button class="icon" data-action="tpl-move" data-t="${t.id}" data-id="${eid}" data-dir="1" ${i === ids.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
+        <button class="icon" data-action="tpl-remove" data-t="${t.id}" data-id="${eid}" aria-label="Entfernen">✕</button></div>`).join('')}</div>`
+        : '<p class="small">Noch keine Übungen. Kreuze unten an, was dazugehört.</p>'}
+      ${ids.length && !S.workouts.some((w) => !w.endedAt)
+        ? `<button class="btn primary" data-action="start-workout" data-t="${t.id}">${icon('play')}Dieses Training starten</button>` : ''}
+    </section>
+    <section class="panel outline">
+      ${secHead('Übungen auswählen', 'Antippen zum An- und Abwählen')}
+      ${checklist(t, ids)}
+      ${newExerciseForm('template', t.id, 'Anlegen und ankreuzen')}
+    </section>
     <button class="btn text danger" data-action="delete-template" data-t="${t.id}">Training löschen</button>`;
 }
 
@@ -362,7 +386,7 @@ function checklist(t, ids) {
   const chosen = new Set(ids);
   return MUSCLE_GROUPS.map((g) => [g, active.filter((e) => e.muscleGroup === g).sort((a, b) => a.name.localeCompare(b.name, 'de'))])
     .filter(([, l]) => l.length)
-    .map(([g, l]) => `<h3>${g}</h3><div class="list">${l.map((e) => `<button class="item check ${chosen.has(e.id) ? 'on' : ''}"
+    .map(([g, l]) => `<h3 class="group">${g}</h3><div class="list">${l.map((e) => `<button class="item check ${chosen.has(e.id) ? 'on' : ''}"
         data-action="tpl-check" data-t="${t.id}" data-id="${e.id}" aria-pressed="${chosen.has(e.id)}">
         <span class="box">${chosen.has(e.id) ? '✓' : ''}</span><span class="grow">${esc(e.name)}</span></button>`).join('')}</div>`)
     .join('');
@@ -376,8 +400,8 @@ function startSheet(date = '') {
     <div class="sheet-head"><h2>${date ? `Training am ${fmtDateShort(date)} nachtragen` : 'Welches Training?'}</h2><button class="icon" data-action="close-start" aria-label="Schließen">✕</button></div>
     <div class="sheet-body">
       ${sortedTemplates().map((t) => `<button class="pick-item" data-action="start-workout" data-t="${t.id}"${d}>
-        <strong>${esc(t.name)}</strong><span class="muted small block">${esc(exNames(tplExercises(t)) || 'Noch keine Übungen')}</span></button>`).join('')}
-      <button class="pick-item" data-action="start-workout"${d}><strong>Freies Training</strong><span class="muted small block">ohne Vorlage, Übungen selbst wählen</span></button>
+        <strong>${esc(t.name)}</strong><span class="sub">${esc(exNames(tplExercises(t)) || 'Noch keine Übungen')}</span></button>`).join('')}
+      <button class="pick-item" data-action="start-workout"${d}><strong>Freies Training</strong><span class="sub">ohne Vorlage, Übungen selbst wählen</span></button>
     </div>
   </div>`;
 }
@@ -414,10 +438,10 @@ function viewHome() {
     : S.templates.length
       ? '<button class="btn primary big" data-action="open-start">Training starten</button>'
       : `<button class="btn primary big" data-action="start-workout">Training starten</button>
-         <p class="muted small center">Tipp: Unter „Übungen“ kannst du feste Trainings wie „Ganzkörper“ anlegen.</p>`;
+         <p class="note center">Tipp: Unter „Übungen“ kannst du feste Trainings wie „Ganzkörper“ anlegen.</p>`;
   const waiting = awaitingPaste();
   const lastImport = S.settings.lastStepsImport
-    ? `Zuletzt übernommen: ${new Date(S.settings.lastStepsImport).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}`
+    ? `Zuletzt übernommen: ${fmtDateTime(S.settings.lastStepsImport)}`
     : 'Einrichtung: Mehr → Kurzbefehle einrichten';
   return `
     <h1>Home</h1>
@@ -435,8 +459,8 @@ function viewHome() {
     ${startBtn}
     <div class="row-btns">
       ${waiting
-        ? '<button class="btn primary" data-action="import-steps">📋 Jetzt einsetzen</button>'
-        : '<button class="btn secondary" data-action="run-shortcut">🔄 Schritte vom iPhone holen</button>'}
+        ? `<button class="btn primary" data-action="import-steps">${icon('paste')}Jetzt einsetzen</button>`
+        : `<button class="btn secondary" data-action="run-shortcut">${icon('refresh')}Schritte vom iPhone holen</button>`}
       <button class="btn secondary more-btn${ui.stepDetails ? ' on' : ''}" data-action="toggle-step-details"
         aria-expanded="${ui.stepDetails ? 'true' : 'false'}">Details ${ui.stepDetails ? '▴' : '▾'}</button>
     </div>
@@ -462,11 +486,12 @@ function viewDay(date) {
   const ws = workoutsOn(date);
   const statusText = {
     ok: `Schrittziel erreicht (${fmtNum(goal)})`,
-    bad: `Schrittziel verfehlt – ${fmtNum(goal - steps)} fehlten`,
-    today: steps == null ? 'Heute noch keine Schritte eingetragen' : `Noch ${fmtNum(goal - steps)} Schritte bis zum Ziel`,
+    bad: `Ziel verfehlt – ${fmtNum(goal - steps)} fehlten`,
+    today: steps == null ? 'Heute noch keine Schritte' : `Noch ${fmtNum(goal - steps)} bis zum Ziel`,
     none: 'Keine Schritte eingetragen',
     future: '',
   }[status];
+  const canAdd = date <= todayKey();
   return `
     <a class="back" href="#/home">‹ Home</a>
     <div class="day-nav">
@@ -474,66 +499,87 @@ function viewDay(date) {
       <h1>${esc(parseDate(date).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long' }))}</h1>
       <a class="icon" href="#/day/${addDays(date, 1)}" aria-label="Nächster Tag">›</a>
     </div>
-    ${statusText ? `<p class="status ${status}">${statusText}</p>` : ''}
-    <div class="card form">
-      <label>Schritte<input id="d-steps" type="text" inputmode="numeric" value="${steps ?? ''}" placeholder="z. B. 6500" autocomplete="off"></label>
-      <label>Körpergewicht (kg)<input id="d-weight" type="text" inputmode="decimal" value="${fmtNum(weight)}" placeholder="z. B. 82,5" autocomplete="off"></label>
+    ${statusText ? `<p class="day-status"><span class="tag ${status}">${statusText}</span></p>` : ''}
+    <section class="sec">
+      ${secHead('Tageswerte')}
+      <div class="list">
+        <div class="field"><label for="d-steps">Schritte</label>
+          <input id="d-steps" type="text" inputmode="numeric" value="${steps ?? ''}" placeholder="–" autocomplete="off"><span class="unit"></span></div>
+        <div class="field"><label for="d-weight">Körpergewicht</label>
+          <input id="d-weight" type="text" inputmode="decimal" value="${fmtNum(weight)}" placeholder="–" autocomplete="off"><span class="unit">kg</span></div>
+      </div>
       <button class="btn primary" data-action="save-day" data-date="${date}">Speichern</button>
-    </div>
-    <h2 class="section">Training</h2>
-    ${ws.length ? `<div class="list">${ws.map(workoutItem).join('')}</div>` : '<p class="empty">Kein Training an diesem Tag.</p>'}
-    ${date <= todayKey() ? `<button class="btn secondary" data-action="${S.templates.length ? 'open-start' : 'start-workout'}" data-date="${date}">Training nachtragen</button>` : ''}
+    </section>
+    <section class="sec">
+      ${secHead('Training', ws.length ? plural(ws.length, 'Training', 'Trainings') : '',
+        canAdd ? `<button class="pill" data-action="${S.templates.length ? 'open-start' : 'start-workout'}" data-date="${date}">+ Nachtragen</button>` : '')}
+      ${ws.length ? `<div class="list">${ws.map(workoutItem).join('')}</div>` : '<p class="empty">Kein Training an diesem Tag.</p>'}
+    </section>
     ${ui.startSheet === date ? startSheet(date) : ''}`;
 }
 
 function viewMore() {
   const last = S.settings.lastBackup;
+  const fresh = last && Date.now() - last < 7 * 86400000;
   return `
     <h1>Mehr</h1>
-    <h2 class="section">Ziele</h2>
-    <div class="card form">
-      <label>Tägliches Schrittziel<input id="goal" type="text" inputmode="numeric" value="${stepGoal()}" autocomplete="off"></label>
-      <button class="btn primary" data-action="save-goal">Speichern</button>
-    </div>
-    <h2 class="section">Kurzbefehle</h2>
-    <a class="item card-link" href="#/shortcut"><span>Schritte übernehmen & Erinnerung – Anleitung</span><span class="muted">›</span></a>
-    <h2 class="section">Backup</h2>
-    <p class="muted">${last ? `Letztes Backup: ${new Date(last).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Noch kein Backup erstellt.'}
-      Lege das Backup in iCloud Drive ab („In Dateien sichern“), am besten einmal pro Woche.</p>
-    <button class="btn primary" data-action="export-json">Backup erstellen</button>
-    <button class="btn secondary" data-action="export-csv">Trainings als Tabelle (CSV)</button>
-    <label class="btn secondary file-btn">Backup wiederherstellen<input id="import-file" type="file" accept=".json,application/json"></label>
-    <h2 class="section">Info</h2>
-    <div class="card">
-      <div class="row"><span>Version</span><strong>${APP_VERSION}</strong></div>
-      <div class="row"><span>Daten dauerhaft gespeichert</span><strong id="persist">…</strong></div>
-      <div class="row"><span>Übungen / Trainings / Sätze</span><strong>${S.exercises.length} / ${S.workouts.length} / ${S.sets.length}</strong></div>
-    </div>
-    <p class="muted small">Öffne die App immer über das Icon auf dem Home-Bildschirm. Safari selbst hat einen getrennten Speicher.</p>`;
+    <section class="sec">
+      ${secHead('Schrittziel', 'Ab diesem Wert ist ein Tag im Kalender grün')}
+      <div class="list">
+        <div class="field">
+          <label for="goal">Schritte</label>
+          <input id="goal" type="text" inputmode="numeric" value="${stepGoal()}" autocomplete="off">
+          <button class="pill" data-action="save-goal">Sichern</button>
+        </div>
+      </div>
+    </section>
+    <section class="sec">
+      ${secHead('Schritte vom iPhone', 'Übernahme aus Apple Health per Kurzbefehl')}
+      <div class="list">
+        <a class="item" href="#/shortcut">${icoBox('bolt', true)}
+          <div class="grow">Kurzbefehle einrichten<span class="sub">Schritte übernehmen & Erinnerung</span></div>${CHEV}</a>
+      </div>
+    </section>
+    <section class="sec">
+      ${secHead('Datensicherung', 'Beim Teilen „In Dateien sichern“ wählen, z. B. iCloud Drive')}
+      <div class="status-line${fresh ? ' ok' : ''}"><i class="dot"></i>${last ? `Letztes Backup: ${fmtDateTime(last)}` : 'Noch kein Backup erstellt'}</div>
+      <div class="list">
+        <button class="item" data-action="export-json">${icoBox('download', true)}<span class="grow">Backup erstellen</span>${CHEV}</button>
+        <label class="item file-btn">${icoBox('upload')}<span class="grow">Backup wiederherstellen</span>${CHEV}
+          <input id="import-file" type="file" accept=".json,application/json"></label>
+        <button class="item" data-action="export-csv">${icoBox('table')}<span class="grow">Trainings als Tabelle (CSV)</span>${CHEV}</button>
+      </div>
+    </section>
+    <section class="sec">
+      ${secHead('Über die App')}
+      <div class="stats">
+        <div class="stat"><strong>${S.exercises.length}</strong><span>Übungen</span></div>
+        <div class="stat"><strong>${S.workouts.length}</strong><span>Trainings</span></div>
+        <div class="stat"><strong>${S.sets.length}</strong><span>Sätze</span></div>
+      </div>
+      <div class="list">
+        <div class="item"><span>Version</span><span class="muted">${APP_VERSION}</span></div>
+        <div class="item"><span>Daten dauerhaft gespeichert</span><span class="muted" id="persist">…</span></div>
+      </div>
+      <p class="note">Öffne die App immer über das Icon auf dem Home-Bildschirm. Safari selbst hat einen getrennten Speicher.</p>
+    </section>`;
+}
+
+// Aufklappbarer Abschnitt der Anleitung
+function guide(title, sub, body, open = false) {
+  return `<details class="panel guide"${open ? ' open' : ''}>
+    <summary><div class="grow"><h2>${title}</h2><span class="sub">${sub}</span></div>${CHEV}</summary>
+    <div class="guide-body">${body}</div>
+  </details>`;
 }
 
 function viewShortcut() {
   const goal = stepGoal();
-  return `
-    <a class="back" href="#/more">‹ Mehr</a>
-    <h1>Kurzbefehle einrichten</h1>
-    <h2 class="section">1. Schritte übernehmen</h2>
-    <p class="muted">Ein kleiner Kurzbefehl mit nur 3 Aktionen kopiert deine heutigen Schritte. Die App übernimmt sie mit einem Tipp.</p>
+  const month = `
+    <p>Füllt alle Tage des aktuellen Monats, für die noch <strong>kein</strong> Wert eingetragen ist (die 4000er-Platzhalter im November werden dabei ersetzt). Vorhandene Werte und Tage in der Zukunft bleiben unverändert.</p>
+    <p><strong>So nutzt du es:</strong> Home → <strong>„Schritte vom iPhone holen“</strong>. Der Kurzbefehl läuft, dann oben links auf <strong>„◀ Fitness“</strong> tippen → <strong>„Jetzt einsetzen“</strong> → bei iOS <strong>„Einsetzen“</strong>. Wichtig: Der Kurzbefehl muss genau <strong>„${esc(SHORTCUT_NAME)}“</strong> heißen.</p>
     <ol class="steps">
-      <li>Öffne die App <strong>Kurzbefehle</strong>. Unten Tab <strong>Kurzbefehle</strong>, oben rechts <strong>+</strong>.</li>
-      <li>Tippe unten ins Suchfeld <strong>„Aktion suchen“</strong>, tippe <strong>Health</strong> und wähle <strong>Health-Messungen suchen</strong>. Tippe im blauen Text auf den Typ und wähle <strong>Schritte</strong>. Steht dort noch kein „Startdatum ist heute“, tippe auf <strong>Filter hinzufügen</strong> und stelle <strong>Startdatum – ist heute</strong> ein.</li>
-      <li>Suche wieder unten: <strong>Statistik</strong> → wähle <strong>Statistik berechnen</strong> und stelle <strong>Summe</strong> ein.</li>
-      <li>Suche: <strong>Zwischenablage</strong> → wähle <strong>In Zwischenablage kopieren</strong>.</li>
-      <li>Oben auf den Namen tippen → <strong>Umbenennen</strong> → „Schritte heute“. Dann <strong>Fertig</strong>.</li>
-      <li><strong>Health-Zugriff erlauben:</strong> Öffne die <strong>Health</strong>-App → oben rechts dein <strong>Profilbild</strong> → <strong>Apps</strong> → <strong>Kurzbefehle</strong> → <strong>Schritte</strong> einschalten. Ohne das liefert der Kurzbefehl immer 0.</li>
-    </ol>
-    <p class="muted"><strong>So nutzt du es:</strong> Kurzbefehl „Schritte heute“ antippen (beim ersten Mal Health-Zugriff erlauben) → Fitness-App öffnen → <strong>Home → „Kurzbefehl schon ausgeführt? Einsetzen“</strong> → bei der Frage von iOS <strong>„Einsetzen“</strong> erlauben.</p>
-    <p class="muted small">Tipp: Lege den Kurzbefehl als Widget oder Icon neben die Fitness-App (im Kurzbefehl unten auf ⓘ → Zum Home-Bildschirm). Am besten abends ausführen, dann stimmt die Tageszahl. Vergangene Tage trägst du im Kalender von Hand ein.</p>
-    <h2 class="section">2. Schritte des ganzen Monats (optional)</h2>
-    <p class="muted">Füllt alle Tage des aktuellen Monats, für die noch <strong>kein</strong> Wert eingetragen ist (die 4000er-Platzhalter im November werden dabei ersetzt). Vorhandene Werte und Tage in der Zukunft bleiben unverändert.</p>
-    <p class="muted"><strong>So nutzt du es:</strong> Home → <strong>„🔄 Schritte vom iPhone holen“</strong>. Der Kurzbefehl läuft, dann oben links auf <strong>„◀ Fitness“</strong> tippen → <strong>„📋 Jetzt einsetzen“</strong> → bei iOS <strong>„Einsetzen“</strong>. Wichtig: Der Kurzbefehl muss genau <strong>„Schritte Monat“</strong> heißen.</p>
-    <ol class="steps">
-      <li>Neuer Kurzbefehl (<strong>+</strong>), Name <strong>„Schritte Monat“</strong>.</li>
+      <li>Neuer Kurzbefehl (<strong>+</strong>), Name <strong>„${esc(SHORTCUT_NAME)}“</strong>.</li>
       <li><strong>Health-Messungen suchen</strong> hinzufügen. Typ <strong>Schritte</strong>. Beim Filter auf <strong>„ist heute“</strong> tippen und auf <strong>„ist in den letzten“</strong> ändern, Zahl <strong>31</strong>, Einheit <strong>Tage</strong>. Darunter <strong>Gruppieren nach</strong> → <strong>Tag</strong>.</li>
       <li><strong>Wiederholen mit jedem Objekt</strong> hinzufügen.</li>
       <li><strong>Text</strong> suchen und so hinziehen, dass es <strong>zwischen</strong> „Wiederholen mit jedem“ und „Ende Wiederholen“ steht.</li>
@@ -542,9 +588,20 @@ function viewShortcut() {
       <li>Ganz unten (nach „Ende Wiederholen“): <strong>Text kombinieren</strong> hinzufügen, Trennzeichen <strong>Neue Zeile</strong>.</li>
       <li><strong>In Zwischenablage kopieren</strong> hinzufügen. Fertig.</li>
     </ol>
-    <p class="muted small">Tipp: Zum Prüfen im Kurzbefehl unten ▶︎ tippen – unter „Text kombinieren“ sollten Zeilen wie „01.12.2026, 00:00;5.234“ stehen.</p>
-    <h2 class="section">3. Erinnerung um 20 Uhr</h2>
-    <p class="muted">Die Kurzbefehle-App prüft jeden Abend deine Schritte aus Apple Health und meldet sich nur, wenn du unter ${fmtNum(goal)} liegst. Das richtest du einmal ein, es braucht kein Internet.</p>
+    <p class="note">Tipp: Zum Prüfen im Kurzbefehl unten ▶︎ tippen – unter „Text kombinieren“ sollten Zeilen wie „01.12.2026, 00:00;5.234“ stehen.</p>`;
+  const today = `
+    <p>Ein kleiner Kurzbefehl mit nur 3 Aktionen kopiert deine heutigen Schritte. Die App übernimmt sie mit einem Tipp.</p>
+    <ol class="steps">
+      <li>Öffne die App <strong>Kurzbefehle</strong>. Unten Tab <strong>Kurzbefehle</strong>, oben rechts <strong>+</strong>.</li>
+      <li>Tippe unten ins Suchfeld <strong>„Aktion suchen“</strong>, tippe <strong>Health</strong> und wähle <strong>Health-Messungen suchen</strong>. Tippe im blauen Text auf den Typ und wähle <strong>Schritte</strong>. Steht dort noch kein „Startdatum ist heute“, tippe auf <strong>Filter hinzufügen</strong> und stelle <strong>Startdatum – ist heute</strong> ein.</li>
+      <li>Suche wieder unten: <strong>Statistik</strong> → wähle <strong>Statistik berechnen</strong> und stelle <strong>Summe</strong> ein.</li>
+      <li>Suche: <strong>Zwischenablage</strong> → wähle <strong>In Zwischenablage kopieren</strong>.</li>
+      <li>Oben auf den Namen tippen → <strong>Umbenennen</strong> → „Schritte heute“. Dann <strong>Fertig</strong>.</li>
+    </ol>
+    <p><strong>So nutzt du es:</strong> Kurzbefehl „Schritte heute“ antippen → Fitness-App öffnen → <strong>Home → Details → „Kurzbefehl schon ausgeführt? Einsetzen“</strong> → bei iOS <strong>„Einsetzen“</strong>.</p>
+    <p class="note">Tipp: Lege den Kurzbefehl als Widget oder Icon neben die Fitness-App (im Kurzbefehl unten auf ⓘ → Zum Home-Bildschirm). Am besten abends ausführen, dann stimmt die Tageszahl.</p>`;
+  const reminder = `
+    <p>Die Kurzbefehle-App prüft jeden Abend deine Schritte aus Apple Health und meldet sich nur, wenn du unter ${fmtNum(goal)} liegst. Das richtest du einmal ein, es braucht kein Internet.</p>
     <ol class="steps">
       <li>Öffne die App <strong>Kurzbefehle</strong> und tippe unten auf <strong>Automation</strong>, dann oben rechts auf <strong>+</strong>.</li>
       <li>Wähle <strong>Tageszeit</strong>, stelle <strong>20:00</strong> und <strong>Täglich</strong> ein und wähle <strong>Sofort ausführen</strong>. Tippe auf <strong>Weiter</strong>.</li>
@@ -556,7 +613,18 @@ function viewShortcut() {
       <li>Lösche den Teil <strong>Sonst</strong>, falls er leer bleibt, und tippe auf <strong>Fertig</strong>.</li>
       <li>Teste es: Tippe die Automation an und dann auf ▶︎. Beim ersten Mal fragt iOS nach dem Zugriff auf Health. Erlaube ihn.</li>
     </ol>
-    <p class="muted small">Je nach iOS-Version heißen die Aktionen leicht anders. Suche dann einfach nach „Health“, „Statistik“ und „Mitteilung“. Uhrzeit und Ziel änderst du direkt in der Automation.</p>`;
+    <p class="note">Je nach iOS-Version heißen die Aktionen leicht anders. Suche dann einfach nach „Health“, „Statistik“ und „Mitteilung“.</p>`;
+  return `
+    <a class="back" href="#/more">‹ Mehr</a>
+    <h1>Kurzbefehle</h1>
+    <p class="note">Die App kann Apple Health nicht direkt lesen. Ein Kurzbefehl kopiert die Schritte, die App setzt sie mit einem Tipp ein.</p>
+    <div class="card info">
+      <p><strong>Health-Zugriff erlauben</strong> (einmalig, sonst kommt immer 0):
+      Health-App → oben rechts dein <strong>Profilbild</strong> → <strong>Apps</strong> → <strong>Kurzbefehle</strong> → <strong>Schritte</strong> einschalten.</p>
+    </div>
+    ${guide(`Schritte des Monats`, `Empfohlen · Kurzbefehl „${esc(SHORTCUT_NAME)}“`, month)}
+    ${guide('Nur heutige Schritte', 'Einfachste Variante mit 3 Aktionen', today)}
+    ${guide('Erinnerung um 20 Uhr', `Meldet sich, wenn du unter ${fmtNum(goal)} Schritten liegst`, reminder)}`;
 }
 
 function notFound() {
@@ -648,9 +716,9 @@ const actions = {
     go(`#/template/${t.id}`);
   },
   async 'rename-template'(el) {
-    const name = document.getElementById('tpl-name').value.trim();
-    if (!name) return toast('Bitte einen Namen eingeben');
     const t = byId('templates', el.dataset.t);
+    const name = prompt('Neuer Name des Trainings', t.name)?.trim();
+    if (!name) return;
     t.name = name;
     await save('templates', t);
     toast('Gespeichert');
