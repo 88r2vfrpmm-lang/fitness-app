@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.8.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -18,7 +18,7 @@ const S = { exercises: [], workouts: [], sets: [], dailyValues: [], templates: [
 // Name des Kurzbefehls, den der Button „Schritte vom iPhone holen“ startet.
 const SHORTCUT_NAME = 'Schritte Monat';
 
-const ui = { picker: null, startSheet: false, pasteBox: false, month: null };
+const ui = { picker: null, startSheet: false, pasteBox: false, month: null, stepDetails: false };
 
 async function load() {
   for (const store of ['exercises', 'workouts', 'sets', 'dailyValues', 'templates']) {
@@ -395,15 +395,19 @@ function viewHome() {
   }
   const prev = dateKey(new Date(y, m - 2, 1)).slice(0, 7);
   const next = dateKey(new Date(y, m, 1)).slice(0, 7);
+  const startBtn = active
+    ? `<a class="btn primary big" href="#/workout/${active.id}">Laufendes Training öffnen</a>`
+    : S.templates.length
+      ? '<button class="btn primary big" data-action="open-start">Training starten</button>'
+      : `<button class="btn primary big" data-action="start-workout">Training starten</button>
+         <p class="muted small center">Tipp: Unter „Übungen“ kannst du feste Trainings wie „Ganzkörper“ anlegen.</p>`;
+  const waiting = awaitingPaste();
+  const lastImport = S.settings.lastStepsImport
+    ? `Zuletzt übernommen: ${new Date(S.settings.lastStepsImport).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}`
+    : 'Einrichtung: Mehr → Kurzbefehle einrichten';
   return `
     <h1>Home</h1>
     ${backupBanner()}
-    ${active
-      ? `<a class="btn primary big" href="#/workout/${active.id}">Laufendes Training öffnen</a>`
-      : S.templates.length
-        ? '<button class="btn primary big" data-action="open-start">Training starten</button>'
-        : `<button class="btn primary big" data-action="start-workout">Training starten</button>
-           <p class="muted small center">Tipp: Unter „Übungen“ kannst du feste Trainings wie „Ganzkörper“ anlegen.</p>`}
     <div class="month-nav">
       <button class="icon" data-action="month" data-m="${prev}" aria-label="Vorheriger Monat">‹</button>
       <strong>${MONTHS[m - 1]} ${y}</strong>
@@ -414,18 +418,24 @@ function viewHome() {
       <span><i class="ring ok"></i>Ziel erreicht</span><span><i class="ring bad"></i>verfehlt</span>
       <span><i class="tday">1</i>Training</span>
     </div>
-    ${awaitingPaste()
-      ? `<button class="btn primary big" data-action="import-steps">📋 Jetzt einsetzen</button>
-         <button class="btn text" data-action="run-shortcut">Kurzbefehl nochmal starten</button>`
-      : `<button class="btn secondary" data-action="run-shortcut">🔄 Schritte vom iPhone holen</button>
-         <button class="btn text" data-action="import-steps">Kurzbefehl schon ausgeführt? Einsetzen</button>`}
+    ${startBtn}
+    <div class="row-btns">
+      ${waiting
+        ? '<button class="btn primary" data-action="import-steps">📋 Jetzt einsetzen</button>'
+        : '<button class="btn secondary" data-action="run-shortcut">🔄 Schritte vom iPhone holen</button>'}
+      <button class="btn secondary more-btn${ui.stepDetails ? ' on' : ''}" data-action="toggle-step-details"
+        aria-expanded="${ui.stepDetails ? 'true' : 'false'}">Details ${ui.stepDetails ? '▴' : '▾'}</button>
+    </div>
     ${ui.pasteBox ? `<div class="card form">
       <label>Text vom Kurzbefehl hier einfügen (lange tippen → Einsetzen)<textarea id="paste-steps" rows="4"></textarea></label>
       <button class="btn primary" data-action="import-steps-text">Übernehmen</button></div>` : ''}
-    <p class="muted small center">${S.settings.lastStepsImport
-      ? `Zuletzt übernommen: ${new Date(S.settings.lastStepsImport).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}`
-      : 'Einrichtung: Mehr → Kurzbefehle einrichten'}</p>
-    <a class="btn text" href="#/day/${today}">Heute von Hand eintragen</a>
+    ${ui.stepDetails ? `<div class="details">
+      ${waiting
+        ? '<button class="btn text" data-action="run-shortcut">Kurzbefehl nochmal starten</button>'
+        : '<button class="btn text" data-action="import-steps">Kurzbefehl schon ausgeführt? Einsetzen</button>'}
+      <a class="btn text" href="#/day/${today}">Heute von Hand eintragen</a>
+      <p class="muted small center">${lastImport}</p>
+    </div>` : ''}
     ${ui.startSheet === true ? startSheet() : ''}`;
 }
 
@@ -610,6 +620,7 @@ const actions = {
   async 'import-steps-text'() {
     await importSteps(document.getElementById('paste-steps').value);
   },
+  'toggle-step-details'() { ui.stepDetails = !ui.stepDetails; render(); },
   'open-start'(el) { ui.startSheet = el.dataset.date || true; render(); },
   'close-start'() { ui.startSheet = false; render(); },
   back() {

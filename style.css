@@ -46,14 +46,20 @@ h3 { font-size: 15px; color: var(--muted); margin: 12px 0 6px; }
 /* Buttons */
 .btn {
   display: flex; align-items: center; justify-content: center; width: 100%;
-  min-height: 52px; margin: 10px 0; padding: 0 16px; border: 0; border-radius: 14px;
+  min-height: 46px; margin: 8px 0; padding: 0 14px; border: 0; border-radius: 12px;
   font: inherit; font-weight: 600; cursor: pointer;
 }
 .btn.primary { background: var(--accent); color: var(--accent-text); }
 .btn.secondary { background: var(--card); color: var(--text); }
 .btn.text { background: none; color: var(--muted); font-weight: 500; }
 .btn.danger { color: var(--bad); }
-.btn.big { min-height: 72px; font-size: 20px; }
+.btn.big { min-height: 60px; font-size: 18px; }
+.row-btns { display: flex; gap: 8px; align-items: stretch; }
+.row-btns .btn:first-child { flex: 1; min-width: 0; padding: 0 10px; white-space: nowrap; font-size: 15px; }
+.row-btns .more-btn { width: auto; flex: none; padding: 0 12px; font-size: 13px; color: var(--muted); }
+.row-btns .more-btn.on { color: var(--text); }
+.details .btn.text { min-height: 40px; margin: 2px 0; font-size: 15px; }
+.details p { margin: 6px 0 0; }
 .btn:active { opacity: .7; }
 .icon {
   display: inline-flex; align-items: center; justify-content: center;
@@ -98,7 +104,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 .add-set { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; align-items: end; margin-top: 10px; }
 .add-set label { font-size: 13px; color: var(--muted); }
 .add-set input { font-size: 20px; text-align: center; font-variant-numeric: tabular-nums; }
-.add-set .btn { margin: 0; min-height: 48px; }
+.add-set .btn { margin: 0; min-height: 44px; }
 
 /* Übungsauswahl */
 .overlay { position: fixed; inset: 0; background: var(--overlay); z-index: 20; }
