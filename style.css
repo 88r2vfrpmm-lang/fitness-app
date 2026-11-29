@@ -397,7 +397,9 @@ i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; back
 .goal-stats { margin-top: var(--s3); }
 .goal-stats .stat strong { font-size: 18px; }
 .item.on { background: var(--line); }
-#food-search { margin: 0 0 var(--s3); }
+#food-search { margin: 0 0 var(--s1); }
+.food-group h3.group { margin-top: var(--s4); }
+.portion-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 #n-kcal, #f-preview { color: var(--text); font-size: 15px; font-weight: 600; }
 /* Wochen-Diagramm */
 .week-plot {

@@ -1,6 +1,7 @@
 import * as db from './db.js';
+import { BASE_FOODS, BASE_SOURCE } from './basefoods.js';
 
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 const MUSCLE_GROUPS = ['Beine', 'Rücken', 'Brust', 'Bizeps', 'Trizeps', 'Schultern', 'Core'];
 // Frühere Muskelgruppen werden beim Laden umgestellt (Wunsch vom 29.11.2026: Po gehört zu Beine).
 const OLD_GROUPS = { Po: 'Beine', Bauch: 'Core', Ganzkörper: 'Core', Sonstiges: 'Core' };
@@ -598,6 +599,9 @@ function viewMore() {
         <div class="item"><span>Daten dauerhaft gespeichert</span><span class="muted" id="persist">…</span></div>
       </div>
       <p class="note">Öffne die App immer über das Icon auf dem Home-Bildschirm. Safari selbst hat einen getrennten Speicher.</p>
+      <p class="note">Nährwerte der Grundnahrungsmittel: Max Rubner-Institut (2025), Bundeslebensmittelschlüssel (BLS) 4.0,
+        <a class="highlight" href="https://doi.org/10.25826/Data20251217-134202-0" target="_blank" rel="noopener">doi.org/10.25826/Data20251217-134202-0</a>,
+        Lizenz <a class="highlight" href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>. Auswahl, Namen und Rundung angepasst.</p>
     </section>`;
 }
 
@@ -699,9 +703,20 @@ const mealTime = (m) => (m.timed ? new Date(m.createdAt).toLocaleTimeString('de-
 function scaleFood(f, grams) {
   const k = grams / 100;
   const it = { protein: round1(f.per100.protein * k), carbs: round1(f.per100.carbs * k), fat: round1(f.per100.fat * k) };
-  it.kcal = kcalOf(it);
+  // Gespeicherte kcal pro 100 g haben Vorrang (enthalten z. B. Ballaststoffe oder Alkohol)
+  it.kcal = f.per100.kcal != null ? Math.round(f.per100.kcal * k) : kcalOf(it);
   return it;
 }
+
+// Eingebaute Grundnahrungsmittel (nur lesen); eigene Kopien landen in „Meine Lebensmittel“.
+const BASE = BASE_FOODS.map(([code, name, cat, kcal, protein, carbs, fat, plabel, pgrams, words]) => ({
+  id: `bls:${code}`, name, cat, words: words || '', base: true,
+  per100: { kcal, protein, carbs, fat },
+  portion: plabel ? { label: plabel, grams: pgrams } : null,
+}));
+const BASE_BY_ID = new Map(BASE.map((f) => [f.id, f]));
+const BASE_CATS = [...new Set(BASE.map((f) => f.cat))];
+const foodById = (id) => byId('foods', id) || BASE_BY_ID.get(id);
 
 // Letztes eingetragenes Körpergewicht (bis heute)
 function latestWeight() {
@@ -888,7 +903,7 @@ function viewAddFood(mealId) {
   if (!m) return notFound();
   const tabs = [['foods', 'Lebensmittel'], ['meals', 'Mahlzeiten'], ['manual', 'Eingeben']];
   let mode = ui.addMode || S.settings.addMode;
-  if (!tabs.some(([k]) => k === mode)) mode = S.foods.length ? 'foods' : 'manual';
+  if (!tabs.some(([k]) => k === mode)) mode = 'foods';
   return `
     <a class="back" href="#/meal/${m.id}">‹ Mahlzeit ${mealNumber(m)}</a>
     <h1>Hinzufügen</h1>
@@ -960,7 +975,7 @@ function updateManualPreview() {
 
 const scaleItems = (items, f) => items.map((i) => {
   const v = { protein: round1(i.protein * f), carbs: round1(i.carbs * f), fat: round1(i.fat * f) };
-  return { id: uuid(), name: i.name, grams: i.grams ? round1(i.grams * f) : null, foodId: i.foodId || null, ...v, kcal: kcalOf(v) };
+  return { id: uuid(), name: i.name, grams: i.grams ? round1(i.grams * f) : null, foodId: i.foodId || null, ...v, kcal: Math.round(i.kcal * f) };
 });
 const savedSub = (s) => `${fmtKcal(sumMacros(s.items).kcal)} · ${esc(s.items.map((i) => i.name).join(', '))}`;
 
@@ -985,26 +1000,36 @@ function savedMealPanel(m) {
       <div class="grow">${esc(sm.name)}<span class="sub clamp">${savedSub(sm)}</span></div>${CHEV}</button>`).join('')}</div>`;
 }
 
+function foodRow(f, pick) {
+  return `<button class="item${pick && pick.id === f.id ? ' on' : ''}" data-action="pick-food" data-f="${f.id}"
+      data-name="${esc(`${f.name} ${f.words || ''}`.toLowerCase())}">
+    <div class="grow">${esc(f.name)}<span class="sub">pro 100 g · ${per100Text(f)}</span></div>${CHEV}</button>`;
+}
+
+// Eigene Lebensmittel oben, darunter die eingebauten Grundnahrungsmittel nach Gruppen
 function foodListPanel(m) {
-  if (!S.foods.length) {
-    return `<p class="empty">Noch keine Lebensmittel gespeichert.</p>
-      <p class="note center">Unter „Eingeben“ kannst du Werte eintragen und als Lebensmittel speichern – oder lege eins unter Ernährung → Meine Lebensmittel an.</p>`;
-  }
-  const pick = ui.foodPick && byId('foods', ui.foodPick);
-  const grams = pick ? pick.lastGrams || 100 : 100;
-  const foods = [...S.foods].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const pick = ui.foodPick && foodById(ui.foodPick);
+  const remembered = pick && (pick.base ? S.settings.baseGrams?.[pick.id] : pick.lastGrams);
+  const grams = pick ? remembered || pick.portion?.grams || 100 : 100;
+  const own = [...S.foods].sort((a, b) => a.name.localeCompare(b.name, 'de'));
   return `
     ${pick ? `<div class="panel soft">
       ${secHead(esc(pick.name), `pro 100 g · ${per100Text(pick)}`, '<button class="icon" data-action="food-unpick" aria-label="Abbrechen">✕</button>')}
       <div class="list"><div class="field"><label for="f-grams">Menge</label>
         <input id="f-grams" type="text" inputmode="decimal" value="${fmtNum(grams)}" autocomplete="off"><span class="unit">g</span></div></div>
+      ${pick.portion ? `<div class="portion-row">${[1, 2].map((n) => `<button class="pill ghost" data-action="set-grams" data-g="${n * pick.portion.grams}">
+        ${n === 1 ? esc(pick.portion.label) : '2 ×'} · ${fmtNum(n * pick.portion.grams)} g</button>`).join('')}</div>` : ''}
       <p class="note" id="f-preview">${previewText(scaleFood(pick, grams))}</p>
       <button class="btn primary" data-action="add-picked-food" data-m="${m.id}">Hinzufügen</button>
+      ${pick.base ? `<button class="btn text" data-action="copy-base-food" data-f="${pick.id}">Werte anpassen (als eigenes Lebensmittel)</button>` : ''}
     </div>` : ''}
-    <input id="food-search" type="search" placeholder="Suchen…" autocomplete="off">
-    <div class="list food-list">${foods.map((f) => `<button class="item${pick && pick.id === f.id ? ' on' : ''}" data-action="pick-food"
-        data-f="${f.id}" data-name="${esc(f.name.toLowerCase())}">
-      <div class="grow">${esc(f.name)}<span class="sub">pro 100 g · ${per100Text(f)}</span></div>${CHEV}</button>`).join('')}</div>`;
+    <input id="food-search" type="search" placeholder="Suchen, z. B. Skyr oder Nudeln" autocomplete="off">
+    ${own.length ? `<div class="food-group"><h3 class="group">Meine Lebensmittel</h3>
+      <div class="list food-list">${own.map((f) => foodRow(f, pick)).join('')}</div></div>` : ''}
+    ${BASE_CATS.map((c) => `<div class="food-group"><h3 class="group">${esc(c)}</h3>
+      <div class="list food-list">${BASE.filter((f) => f.cat === c).map((f) => foodRow(f, pick)).join('')}</div></div>`).join('')}
+    <p class="empty no-hits" hidden>Nichts gefunden. Unter „Eingeben“ kannst du es selbst eintragen.</p>
+    <p class="note">Grundnahrungsmittel: ${esc(BASE_SOURCE)}. Werte pro 100 g, gerundet.</p>`;
 }
 
 function viewSavedMeals() {
@@ -1058,7 +1083,7 @@ function viewFoods() {
       ${foods.length ? `<div class="list">${foods.map((f) => `<a class="item" href="#/fooditem/${f.id}">
         <div class="grow">${esc(f.name)}<span class="sub">${per100Text(f)}</span></div>${CHEV}</a>`).join('')}</div>`
         : '<p class="empty">Noch keine Lebensmittel gespeichert.</p>'}
-      <p class="note">Tipp: Die Werte pro 100 g stehen auf jeder Verpackung in der Nährwerttabelle.</p>
+      <p class="note">Tipp: Die Werte pro 100 g stehen auf jeder Verpackung in der Nährwerttabelle. Rund ${BASE.length} Grundnahrungsmittel sind außerdem schon eingebaut – du findest sie beim Hinzufügen unter „Lebensmittel“.</p>
     </section>`;
 }
 
@@ -1228,15 +1253,31 @@ const actions = {
   },
   'pick-food'(el) { ui.foodPick = el.dataset.f; render(); window.scrollTo(0, 0); },
   'food-unpick'() { ui.foodPick = null; render(); },
+  'set-grams'(el) {
+    const input = document.getElementById('f-grams');
+    input.value = fmtNum(Number(el.dataset.g));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  async 'copy-base-food'(el) {
+    const b = foodById(el.dataset.f);
+    const f = { id: uuid(), name: b.name, per100: { ...b.per100 }, createdAt: Date.now() };
+    await save('foods', f);
+    toast('Kopie angelegt – passe die Werte an');
+    go(`#/fooditem/${f.id}`);
+  },
   async 'add-picked-food'(el) {
     const m = byId('meals', el.dataset.m);
-    const f = byId('foods', ui.foodPick);
+    const f = foodById(ui.foodPick);
     const grams = parseNum(document.getElementById('f-grams').value);
     if (!grams || Number.isNaN(grams) || grams <= 0) return toast('Bitte eine Menge eingeben');
     m.items.push({ id: uuid(), name: f.name, grams, foodId: f.id, ...scaleFood(f, grams) });
     await save('meals', m);
-    f.lastGrams = grams;
-    await save('foods', f);
+    if (f.base) {
+      await setSetting('baseGrams', { ...(S.settings.baseGrams || {}), [f.id]: grams });
+    } else {
+      f.lastGrams = grams;
+      await save('foods', f);
+    }
     toast(`${f.name} hinzugefügt`);
     go(`#/meal/${m.id}`);
   },
@@ -1280,9 +1321,10 @@ const actions = {
       if (Number.isNaN(v) || (v != null && (v < 0 || v > 100))) return toast(`${k.label} ungültig`);
       per100[k.key] = round1(v ?? 0);
     }
-    per100.kcal = kcalOf(per100);
     const isNew = el.dataset.id === 'new';
     const f = isNew ? { id: uuid(), createdAt: Date.now() } : byId('foods', el.dataset.id);
+    const unchanged = f.per100 && MACROS.every((k) => f.per100[k.key] === per100[k.key]);
+    per100.kcal = unchanged && f.per100.kcal != null ? f.per100.kcal : kcalOf(per100);
     Object.assign(f, { name, per100 });
     await save('foods', f);
     toast('Gespeichert');
@@ -1689,9 +1731,12 @@ document.addEventListener('input', (ev) => {
   if (id === 'food-search') {
     const q = ev.target.value.trim().toLowerCase();
     document.querySelectorAll('.food-list .item').forEach((b) => { b.hidden = !b.dataset.name.includes(q); });
+    document.querySelectorAll('.food-group').forEach((g) => { g.hidden = !g.querySelector('.item:not([hidden])'); });
+    const none = document.querySelector('.no-hits');
+    if (none) none.hidden = !!document.querySelector('.food-list .item:not([hidden])');
   }
   if (id === 'f-grams') {
-    const f = byId('foods', ui.foodPick);
+    const f = foodById(ui.foodPick);
     const g = parseNum(ev.target.value);
     document.getElementById('f-preview').textContent = f && g > 0 ? previewText(scaleFood(f, g)) : '–';
   }
