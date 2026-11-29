@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -158,6 +158,7 @@ const ICONS = {
   upload: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/>',
   table: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M10 10v9"/>',
   play: '<path d="M8 5.5v13l10-6.5z"/>',
+  pencil: '<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>',
   alert: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/>',
 };
 const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -287,7 +288,7 @@ function viewExercises() {
   const item = (e) => `<a class="item" href="#/exercise/${e.id}"><span>${esc(e.name)}</span>${CHEV}</a>`;
   const tpls = sortedTemplates();
   return `
-    <h1>Übungen</h1>
+    <h1>Training & Übungen</h1>
     <section class="panel soft">
       ${secHead('Meine Trainings', plural(tpls.length, 'Training', 'Trainings'), '<button class="pill" data-action="new-template">+ Training</button>')}
       ${tpls.length ? `<div class="tpl-cards">${tpls.map((t) => {
@@ -332,7 +333,7 @@ function viewExercise(id) {
   }
   const hasSets = !isNew && S.sets.some((s) => s.exerciseId === id);
   return `
-    <a class="back" href="#/exercises">‹ Übungen</a>
+    <a class="back" href="#/exercises">‹ Training & Übungen</a>
     <h1>${isNew ? 'Neue Übung' : esc(e.name)}</h1>
     <div class="card form">
       <label>Name<input id="ex-name" type="text" value="${esc(e.name)}" autocomplete="off"></label>
@@ -352,7 +353,7 @@ function viewTemplate(id) {
   if (!t) return notFound();
   const ids = tplExercises(t);
   return `
-    <a class="back" href="#/exercises">‹ Übungen</a>
+    <a class="back" href="#/exercises">‹ Training & Übungen</a>
     <div class="title-row">
       <h1>${esc(t.name)}</h1>
       <button class="pill ghost" data-action="rename-template" data-t="${t.id}">Umbenennen</button>
@@ -434,11 +435,11 @@ function viewHome() {
   const prev = dateKey(new Date(y, m - 2, 1)).slice(0, 7);
   const next = dateKey(new Date(y, m, 1)).slice(0, 7);
   const startBtn = active
-    ? `<a class="btn primary big" href="#/workout/${active.id}">Laufendes Training öffnen</a>`
+    ? `<a class="btn primary" href="#/workout/${active.id}">Laufendes Training öffnen</a>`
     : S.templates.length
-      ? '<button class="btn primary big" data-action="open-start">Training starten</button>'
-      : `<button class="btn primary big" data-action="start-workout">Training starten</button>
-         <p class="note center">Tipp: Unter „Übungen“ kannst du feste Trainings wie „Ganzkörper“ anlegen.</p>`;
+      ? '<button class="btn primary" data-action="open-start">Training starten</button>'
+      : `<button class="btn primary" data-action="start-workout">Training starten</button>
+         <p class="note center">Tipp: Unter „Training & Übungen“ kannst du feste Trainings wie „Ganzkörper“ anlegen.</p>`;
   const waiting = awaitingPaste();
   const lastImport = S.settings.lastStepsImport
     ? `Zuletzt übernommen: ${fmtDateTime(S.settings.lastStepsImport)}`
@@ -457,23 +458,24 @@ function viewHome() {
       <span><i class="tday">1</i>Training</span>
     </div>
     ${startBtn}
-    <div class="row-btns">
-      ${waiting
-        ? `<button class="btn primary" data-action="import-steps">${icon('paste')}Jetzt einsetzen</button>`
-        : `<button class="btn secondary" data-action="run-shortcut">${icon('refresh')}Schritte vom iPhone holen</button>`}
-      <button class="btn secondary more-btn${ui.stepDetails ? ' on' : ''}" data-action="toggle-step-details"
-        aria-expanded="${ui.stepDetails ? 'true' : 'false'}">Details ${ui.stepDetails ? '▴' : '▾'}</button>
-    </div>
-    ${ui.pasteBox ? `<div class="card form">
-      <label>Text vom Kurzbefehl hier einfügen (lange tippen → Einsetzen)<textarea id="paste-steps" rows="4"></textarea></label>
-      <button class="btn primary" data-action="import-steps-text">Übernehmen</button></div>` : ''}
-    ${ui.stepDetails ? `<div class="details">
-      ${waiting
-        ? '<button class="btn text" data-action="run-shortcut">Kurzbefehl nochmal starten</button>'
-        : '<button class="btn text" data-action="import-steps">Kurzbefehl schon ausgeführt? Einsetzen</button>'}
-      <a class="btn text" href="#/day/${today}">Heute von Hand eintragen</a>
-      <p class="muted small center">${lastImport}</p>
-    </div>` : ''}
+    <section class="sec">
+      ${secHead('Schritte', '', `<button class="pill ghost" data-action="toggle-step-details"
+        aria-expanded="${ui.stepDetails ? 'true' : 'false'}">Details ${ui.stepDetails ? '▴' : '▾'}</button>`)}
+      <div class="list">
+        ${waiting
+          ? `<button class="item" data-action="import-steps">${icoBox('paste', true)}<span class="grow highlight">Jetzt einsetzen</span>${CHEV}</button>`
+          : `<button class="item" data-action="run-shortcut">${icoBox('refresh', true)}<span class="grow">Vom iPhone holen</span>${CHEV}</button>`}
+        ${ui.stepDetails ? `
+        ${waiting
+          ? `<button class="item" data-action="run-shortcut">${icoBox('refresh')}<span class="grow">Kurzbefehl nochmal starten</span>${CHEV}</button>`
+          : `<button class="item" data-action="import-steps">${icoBox('paste')}<span class="grow">Kurzbefehl schon ausgeführt? Einsetzen</span>${CHEV}</button>`}
+        <a class="item" href="#/day/${today}">${icoBox('pencil')}<span class="grow">Heute von Hand eintragen</span>${CHEV}</a>` : ''}
+      </div>
+      ${ui.stepDetails ? `<p class="note">${lastImport}</p>` : ''}
+      ${ui.pasteBox ? `<div class="card form">
+        <label>Text vom Kurzbefehl hier einfügen (lange tippen → Einsetzen)<textarea id="paste-steps" rows="4"></textarea></label>
+        <button class="btn primary" data-action="import-steps-text">Übernehmen</button></div>` : ''}
+    </section>
     ${ui.startSheet === true ? startSheet() : ''}`;
 }
 

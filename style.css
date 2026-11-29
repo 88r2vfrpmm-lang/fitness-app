@@ -1,5 +1,5 @@
 :root {
-  /* Farbschema „Espresso & Salbei“ – siehe ../Farbschema.md */
+  /* Farbschema „Espresso & Salbei“ – siehe ../Farbschema.md; Bausteine und Regeln: ../Designsprache.md */
   color-scheme: dark;
   --bg: #1C1511;
   --card: #2B2019;
@@ -46,6 +46,7 @@ h1 { font-size: 30px; line-height: 1.15; margin: var(--s2) 0 var(--s4); letter-s
 h2 { font-size: 18px; margin: 0; }
 p { margin: var(--s2) 0; }
 .muted { color: var(--muted); }
+.highlight { color: var(--accent); font-weight: 600; }
 .small { font-size: 14px; }
 .sub { display: block; color: var(--muted); font-size: 13px; font-weight: 400; margin-top: 2px; }
 .note { color: var(--muted); font-size: 13px; line-height: 1.45; margin: var(--s3) var(--s1) 0; }
@@ -82,7 +83,7 @@ svg.i {
 
 /* ---------- Abschnitte ---------- */
 .sec { margin-top: var(--s6); }
-.sec:first-of-type { margin-top: var(--s4); }
+h1 + .sec { margin-top: var(--s4); }
 .sec-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); margin: 0 var(--s1) var(--s3); }
 .title-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); }
 .title-row h1 { min-width: 0; overflow-wrap: anywhere; }
@@ -105,14 +106,13 @@ svg.i {
 .btn.secondary { background: var(--card); color: var(--text); }
 .btn.text { background: none; color: var(--muted); font-weight: 500; min-height: 40px; margin: var(--s1) 0; }
 .btn.danger { color: var(--bad); }
-.btn.big { min-height: 56px; font-size: 18px; }
 .btn:active, .pill:active, .item:active, .tpl-card:active { opacity: .7; }
 .pill {
   display: inline-flex; align-items: center; gap: var(--s1); min-height: 34px; padding: 0 14px;
   border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-text);
   font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; flex: none;
 }
-.pill.ghost { background: var(--card); color: var(--text); }
+.pill.ghost { background: var(--card); color: var(--muted); font-weight: 500; }
 .icon {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 40px; min-height: 40px; border: 0; background: none; color: var(--muted);
@@ -121,15 +121,6 @@ svg.i {
 .icon:disabled { opacity: .25; }
 .file-btn { position: relative; overflow: hidden; cursor: pointer; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; }
-
-/* Zwei Buttons in einer Zeile (Home: Schritte + Details) */
-.row-btns { display: flex; gap: var(--s2); align-items: stretch; margin: var(--s3) 0; }
-.row-btns .btn { margin: 0; }
-.row-btns .btn:first-child { flex: 1; min-width: 0; padding: 0 10px; white-space: nowrap; font-size: 15px; }
-.row-btns .more-btn { width: auto; flex: none; padding: 0 12px; font-size: 13px; color: var(--muted); }
-.row-btns .more-btn.on { color: var(--text); }
-.details { margin-top: var(--s1); }
-.details p { margin: var(--s2) 0 0; }
 
 /* ---------- Listen ---------- */
 .list { background: var(--card); border-radius: var(--r-m); overflow: hidden; }
