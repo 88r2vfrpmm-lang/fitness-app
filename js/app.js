@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -33,10 +33,20 @@ async function load() {
     for (let d = 1; d <= 30; d++) {
       const date = `2026-11-${pad(d)}`;
       if (date < todayKey() && dailyValue(date, 'steps') == null) {
-        await save('dailyValues', { date, metricKey: 'steps', value: 4000, source: 'manual' });
+        await save('dailyValues', { date, metricKey: 'steps', value: 4000, source: 'placeholder' });
       }
     }
     await setSetting('seededNov2026', true);
+    await setSetting('placeholdersMarked', true);
+  }
+  // Einmalig: bereits eingefügte 4000er-Platzhalter (Version 1.4–1.6) als Platzhalter kennzeichnen,
+  // damit der Monats-Import sie durch echte Werte ersetzt.
+  if (!S.settings.placeholdersMarked) {
+    for (const v of S.dailyValues.filter((x) => x.metricKey === 'steps' && x.date.startsWith('2026-11')
+      && x.value === 4000 && x.source === 'manual')) {
+      await save('dailyValues', { ...v, source: 'placeholder' });
+    }
+    await setSetting('placeholdersMarked', true);
   }
 }
 
@@ -489,7 +499,7 @@ function viewShortcut() {
     <p class="muted"><strong>So nutzt du es:</strong> Kurzbefehl „Schritte heute“ antippen (beim ersten Mal Health-Zugriff erlauben) → Fitness-App öffnen → <strong>Home → „Schritte vom iPhone übernehmen“</strong> → bei der Frage von iOS <strong>„Einsetzen“</strong> erlauben.</p>
     <p class="muted small">Tipp: Lege den Kurzbefehl als Widget oder Icon neben die Fitness-App (im Kurzbefehl unten auf ⓘ → Zum Home-Bildschirm). Am besten abends ausführen, dann stimmt die Tageszahl. Vergangene Tage trägst du im Kalender von Hand ein.</p>
     <h2 class="section">2. Schritte des ganzen Monats (optional)</h2>
-    <p class="muted">Füllt alle Tage des aktuellen Monats, für die noch <strong>kein</strong> Wert eingetragen ist. Vorhandene Werte und Tage in der Zukunft bleiben unverändert. Gleicher Button in der App: „Schritte vom iPhone übernehmen“.</p>
+    <p class="muted">Füllt alle Tage des aktuellen Monats, für die noch <strong>kein</strong> Wert eingetragen ist (die 4000er-Platzhalter im November werden dabei ersetzt). Vorhandene Werte und Tage in der Zukunft bleiben unverändert. Gleicher Button in der App: „Schritte vom iPhone übernehmen“.</p>
     <ol class="steps">
       <li>Neuer Kurzbefehl (<strong>+</strong>), Name <strong>„Schritte Monat“</strong>.</li>
       <li><strong>Health-Messungen suchen</strong> hinzufügen. Typ <strong>Schritte</strong>. Beim Filter auf <strong>„ist heute“</strong> tippen und auf <strong>„ist in den letzten“</strong> ändern, Zahl <strong>31</strong>, Einheit <strong>Tage</strong>. Darunter <strong>Gruppieren nach</strong> → <strong>Tag</strong>.</li>
@@ -881,7 +891,11 @@ async function importSteps(text) {
   if (!entries[0].single) {
     // Mehrere Tage (Monats-Kurzbefehl): nur aktueller Monat, nicht in der Zukunft, nur Tage ohne Wert
     const month = todayKey().slice(0, 7);
-    todo = entries.filter((e) => e.date.startsWith(month) && e.date <= todayKey() && dailyValue(e.date, 'steps') == null);
+    const isEmpty = (date) => {
+      const v = S.dailyValues.find((x) => x.date === date && x.metricKey === 'steps');
+      return !v || v.source === 'placeholder';
+    };
+    todo = entries.filter((e) => e.date.startsWith(month) && e.date <= todayKey() && isEmpty(e.date));
     if (!todo.length) {
       return alert(`Nichts zu übernehmen: Alle Tage im ${MONTHS[Number(month.slice(5)) - 1]} bis heute haben schon einen Schritte-Wert.`);
     }
