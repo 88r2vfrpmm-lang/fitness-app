@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.4.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -28,6 +28,16 @@ async function load() {
     await save('templates', { id: uuid(), name: 'Standard-Training', exerciseIds: S.settings.template });
   }
   if (S.settings.template) await setSetting('template', null);
+  // Einmalig (Wunsch vom 29.11.2026): vergangene November-Tage ohne Wert mit 4000 Schritten füllen.
+  if (!S.settings.seededNov2026) {
+    for (let d = 1; d <= 30; d++) {
+      const date = `2026-11-${pad(d)}`;
+      if (date < todayKey() && dailyValue(date, 'steps') == null) {
+        await save('dailyValues', { date, metricKey: 'steps', value: 4000, source: 'manual' });
+      }
+    }
+    await setSetting('seededNov2026', true);
+  }
 }
 
 function sameKey(store, a, b) {
@@ -374,7 +384,7 @@ function viewHome() {
     <div class="cal">${WEEKDAYS.map((w) => `<span class="wd">${w}</span>`).join('')}${cells}</div>
     <div class="legend">
       <span><i class="ring ok"></i>Ziel erreicht</span><span><i class="ring bad"></i>verfehlt</span>
-      <span><i class="ring none"></i>kein Wert</span><span><i class="dot"></i>Training</span>
+      <span><i class="dot"></i>Training</span>
     </div>
     <button class="btn secondary" data-action="import-steps">Schritte vom iPhone übernehmen</button>
     ${ui.pasteBox ? `<div class="card form">
