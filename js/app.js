@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -282,14 +282,10 @@ function viewHome() {
   const offset = (first.getDay() + 6) % 7;
   const daysInMonth = new Date(y, m, 0).getDate();
   let cells = '<span class="day blank"></span>'.repeat(offset);
-  let trainings = 0; let ok = 0; let counted = 0;
   for (let d = 1; d <= daysInMonth; d++) {
     const k = `${month}-${pad(d)}`;
     const status = dayStatus(k);
     const trained = workoutsOn(k).some((w) => setsOf(w.id).length);
-    if (trained) trainings++;
-    if (status === 'ok') ok++;
-    if (status === 'ok' || status === 'bad') counted++;
     cells += `<a class="day ${status}${k === today ? ' is-today' : ''}" href="#/day/${k}">
       <span class="num">${d}</span>${trained ? '<span class="dot"></span>' : ''}</a>`;
   }
@@ -312,7 +308,6 @@ function viewHome() {
       <span><i class="ring ok"></i>Ziel erreicht</span><span><i class="ring bad"></i>verfehlt</span>
       <span><i class="ring none"></i>kein Wert</span><span><i class="dot"></i>Training</span>
     </div>
-    <p class="muted">${trainings} ${trainings === 1 ? "Training" : "Trainings"} · Schrittziel an ${ok} von ${counted} eingetragenen Tagen erreicht</p>
     <a class="btn secondary" href="#/day/${today}">Schritte & Gewicht für heute eintragen</a>`;
 }
 
