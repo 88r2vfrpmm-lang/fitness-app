@@ -184,3 +184,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 .item.tpl { gap: 0; padding-right: 4px; }
 .item.tpl .grow { flex: 1; padding: 6px 0; }
 .icon:disabled { opacity: .25; }
+.block { display: block; margin-top: 2px; font-weight: 400; }

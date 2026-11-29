@@ -1,6 +1,8 @@
 // Service Worker: holt Dateien aus dem Netz, wenn online,
 // und nutzt die gespeicherte Kopie, wenn offline.
-const CACHE = 'fitness-1.1.1';
+// cache: 'no-cache' umgeht den 10-Minuten-Zwischenspeicher von GitHub Pages,
+// damit neue Versionen sofort ankommen.
+const CACHE = 'fitness-1.2.0';
 const FILES = [
   './',
   'index.html',
@@ -14,7 +16,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -30,8 +32,9 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   event.respondWith(
-    fetch(req)
+    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((res) => {
+        if (!res.ok) return res;
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));
         return res;

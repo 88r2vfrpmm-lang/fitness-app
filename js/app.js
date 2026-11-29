@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -14,15 +14,20 @@ const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 
 // ---------- Zustand ----------
 // Alle Daten liegen zusätzlich im Speicher; jede Änderung wird sofort in IndexedDB geschrieben.
-const S = { exercises: [], workouts: [], sets: [], dailyValues: [], settings: {} };
-const ui = { picker: null, month: null };
+const S = { exercises: [], workouts: [], sets: [], dailyValues: [], templates: [], settings: {} };
+const ui = { picker: null, startSheet: false, month: null };
 
 async function load() {
-  for (const store of ['exercises', 'workouts', 'sets', 'dailyValues']) {
+  for (const store of ['exercises', 'workouts', 'sets', 'dailyValues', 'templates']) {
     S[store] = await db.getAll(store);
   }
   S.settings = {};
   for (const { key, value } of await db.getAll('settings')) S.settings[key] = value;
+  // Aus Version 1.1: das eine „Standard-Training“ wird zur ersten Vorlage.
+  if (S.settings.template?.length && !S.templates.length) {
+    await save('templates', { id: uuid(), name: 'Standard-Training', exerciseIds: S.settings.template });
+  }
+  if (S.settings.template) await setSetting('template', null);
 }
 
 function sameKey(store, a, b) {
@@ -81,8 +86,10 @@ function parseNum(str) {
 
 const byId = (store, id) => S[store].find((x) => x.id === id);
 const stepGoal = () => S.settings.stepGoal ?? 4000;
-// Standard-Training: feste Übungsliste, mit der jedes neue Training startet.
-const templateIds = () => (S.settings.template || []).filter((id) => byId('exercises', id) && !byId('exercises', id).archived);
+// Übungen einer Trainings-Vorlage (ohne gelöschte/archivierte)
+const tplExercises = (t) => (t?.exerciseIds || []).filter((id) => byId('exercises', id) && !byId('exercises', id).archived);
+const sortedTemplates = () => [...S.templates].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+const exNames = (ids) => ids.map((id) => byId('exercises', id)?.name).filter(Boolean).join(', ');
 const dailyValue = (date, key) => S.dailyValues.find((v) => v.date === date && v.metricKey === key)?.value ?? null;
 const workoutsOn = (date) => S.workouts.filter((w) => w.date === date).sort((a, b) => a.startedAt - b.startedAt);
 const setsOf = (workoutId, exerciseId) => S.sets
@@ -122,10 +129,10 @@ const go = (hash) => { location.hash = hash; };
 // ---------- Ansichten ----------
 function workoutItem(w) {
   const sets = setsOf(w.id);
-  const names = (w.exerciseIds || []).map((id) => byId('exercises', id)?.name).filter(Boolean);
+  const t = byId('templates', w.templateId);
   return `<a class="item" href="#/workout/${w.id}">
-    <div><strong>${esc(fmtDateLong(w.date))}</strong>
-    <div class="muted small">${esc(names.join(', ') || 'Keine Übungen')}</div></div>
+    <div><strong>${esc(t ? t.name : fmtDateLong(w.date))}</strong>
+    <div class="muted small">${esc(exNames(w.exerciseIds || []) || 'Keine Übungen')}</div></div>
     <span class="badge">${sets.length} ${sets.length === 1 ? "Satz" : "Sätze"}</span></a>`;
 }
 
@@ -141,24 +148,28 @@ function viewWorkout(id) {
   const w = byId('workouts', id);
   if (!w) return notFound();
   const active = !w.endedAt;
-  const cards = (w.exerciseIds || []).map((eid) => exerciseCard(w, eid)).join('');
+  const tpl = byId('templates', w.templateId);
+  const ids = w.exerciseIds || [];
+  const cards = ids.map((eid) => exerciseCard(w, eid)).join('');
   let duration = '';
   if (w.endedAt && w.endedAt > w.startedAt && !w.backfilled) {
     duration = ` · ${Math.round((w.endedAt - w.startedAt) / 60000)} Min.`;
   }
   return `
     <a class="back" href="#/home" data-action="back">‹ Zurück</a>
-    <h1>${active ? 'Training läuft' : 'Training'}</h1>
-    <p class="muted">${esc(fmtDateLong(w.date))}${duration}</p>
-    ${cards || `<p class="empty">Noch keine Übung. Füge die erste hinzu.${templateIds().length ? '' : '<br>Tipp: Speichere danach deine Übungen als Standard-Training, dann sind sie beim nächsten Mal schon da.'}</p>`}
-    <button class="btn secondary" data-action="open-picker" data-w="${w.id}">+ Übung hinzufügen</button>
-    ${(w.exerciseIds || []).length && (w.exerciseIds || []).join() !== templateIds().join()
-      ? `<button class="btn text" data-action="save-template" data-w="${w.id}">Diese Übungen als Standard-Training speichern</button>` : ''}
+    <h1>${esc(tpl ? tpl.name : 'Training')}</h1>
+    <p class="muted">${active ? 'Läuft · ' : ''}${esc(fmtDateLong(w.date))}${duration}</p>
+    ${cards || '<p class="empty">Noch keine Übung. Füge die erste hinzu.</p>'}
+    <button class="btn secondary" data-action="open-picker" data-kind="workout" data-id="${w.id}">+ Übung hinzufügen</button>
+    ${tpl && ids.length && ids.join() !== tplExercises(tpl).join()
+      ? `<button class="btn text" data-action="update-template" data-w="${w.id}">Übungen in „${esc(tpl.name)}“ übernehmen</button>` : ''}
+    ${!tpl && ids.length
+      ? `<button class="btn text" data-action="save-as-template" data-w="${w.id}">Als neues Training speichern</button>` : ''}
     ${active
       ? `<button class="btn primary" data-action="finish-workout" data-w="${w.id}">Training beenden</button>
          <button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training verwerfen</button>`
       : `<button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training löschen</button>`}
-    ${ui.picker === w.id ? pickerSheet(w) : ''}`;
+    ${ui.picker?.kind === 'workout' && ui.picker.id === w.id ? pickerSheet('workout', w.id, ids) : ''}`;
 }
 
 function exerciseCard(w, eid) {
@@ -183,8 +194,8 @@ function exerciseCard(w, eid) {
   </section>`;
 }
 
-function pickerSheet(w) {
-  const used = new Set(w.exerciseIds || []);
+function pickerSheet(kind, targetId, usedIds) {
+  const used = new Set(usedIds);
   const list = S.exercises.filter((e) => !e.archived && !used.has(e.id)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const groups = MUSCLE_GROUPS.map((g) => [g, list.filter((e) => e.muscleGroup === g)]).filter(([, l]) => l.length);
   return `<div class="overlay" data-action="close-picker"></div>
@@ -193,13 +204,13 @@ function pickerSheet(w) {
     <input id="picker-search" type="search" placeholder="Suchen…" autocomplete="off">
     <div class="sheet-body">
       ${groups.map(([g, l]) => `<div class="pick-group"><h3>${g}</h3>
-        ${l.map((e) => `<button class="pick-item" data-action="choose-exercise" data-w="${w.id}" data-e="${e.id}" data-name="${esc(e.name.toLowerCase())}">${esc(e.name)}</button>`).join('')}
+        ${l.map((e) => `<button class="pick-item" data-action="choose-exercise" data-kind="${kind}" data-id="${targetId}" data-e="${e.id}" data-name="${esc(e.name.toLowerCase())}">${esc(e.name)}</button>`).join('')}
       </div>`).join('') || '<p class="empty">Keine weiteren Übungen im Katalog.</p>'}
       <div class="card new-ex">
         <h3>Neue Übung anlegen</h3>
         <input id="new-ex-name" type="text" placeholder="Name, z. B. Dips" autocomplete="off">
         <select id="new-ex-group">${MUSCLE_GROUPS.map((g) => `<option>${g}</option>`).join('')}</select>
-        <button class="btn secondary" data-action="create-and-add" data-w="${w.id}">Anlegen und hinzufügen</button>
+        <button class="btn secondary" data-action="create-and-add" data-kind="${kind}" data-id="${targetId}">Anlegen und hinzufügen</button>
       </div>
     </div>
   </div>`;
@@ -211,19 +222,16 @@ function viewExercises() {
   const groups = MUSCLE_GROUPS.map((g) => [g, active.filter((e) => e.muscleGroup === g).sort((a, b) => a.name.localeCompare(b.name, 'de'))])
     .filter(([, l]) => l.length);
   const item = (e) => `<a class="item" href="#/exercise/${e.id}"><span>${esc(e.name)}</span><span class="muted">›</span></a>`;
-  const tpl = templateIds();
-  const tplSection = `<h2 class="section">Standard-Training</h2>
-    ${tpl.length ? `<div class="list">${tpl.map((id, i) => `<div class="item tpl">
-      <a href="#/exercise/${id}" class="grow">${i + 1}. ${esc(byId('exercises', id).name)}</a>
-      <button class="icon" data-action="tpl-move" data-id="${id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
-      <button class="icon" data-action="tpl-move" data-id="${id}" data-dir="1" ${i === tpl.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
-      <button class="icon" data-action="tpl-toggle" data-id="${id}" aria-label="Entfernen">✕</button></div>`).join('')}</div>
-      <p class="muted small">Mit diesen Übungen startet jedes neue Training.</p>`
-      : '<p class="muted small">Noch leer. Öffne eine Übung und tippe auf „Zum Standard-Training hinzufügen“.</p>'}`;
+  const tplSection = `<h2 class="section">Meine Trainings</h2>
+    ${S.templates.length ? `<div class="list">${sortedTemplates().map((t) => `<a class="item" href="#/template/${t.id}">
+      <div><strong>${esc(t.name)}</strong><div class="muted small">${esc(exNames(tplExercises(t)) || 'Noch keine Übungen')}</div></div>
+      <span class="muted">›</span></a>`).join('')}</div>` : '<p class="muted small">Lege Trainings wie „Ganzkörper“ oder „Oberkörper“ an. Beim Start wählst du eins aus und alle Übungen sind schon drin.</p>'}
+    <button class="btn secondary" data-action="new-template">+ Neues Training anlegen</button>`;
   return `
     <h1>Übungen</h1>
-    <a class="btn primary" href="#/exercise/new">+ Neue Übung</a>
     ${S.exercises.length ? tplSection : ''}
+    <h2 class="section">Übungskatalog</h2>
+    <a class="btn primary" href="#/exercise/new">+ Neue Übung</a>
     ${!S.exercises.length ? `<p class="empty">Dein Katalog ist leer.</p>
       <button class="btn secondary" data-action="seed-exercises">${SAMPLE_EXERCISES.length} Beispielübungen anlegen</button>` : ''}
     ${groups.map(([g, l]) => `<h2 class="section">${g}</h2><div class="list">${l.map(item).join('')}</div>`).join('')}
@@ -258,10 +266,46 @@ function viewExercise(id) {
       <button class="btn primary" data-action="save-exercise" data-id="${id}">Speichern</button>
     </div>
     ${isNew ? '' : `
-      ${e.archived ? '' : `<button class="btn secondary" data-action="tpl-toggle" data-id="${id}">${templateIds().includes(id) ? 'Aus Standard-Training entfernen' : 'Zum Standard-Training hinzufügen'}</button>`}
       <button class="btn secondary" data-action="toggle-archive" data-id="${id}">${e.archived ? 'Wiederherstellen' : 'Archivieren'}</button>
       ${hasSets ? '' : `<button class="btn text danger" data-action="delete-exercise" data-id="${id}">Übung löschen</button>`}`}
     ${history}`;
+}
+
+function viewTemplate(id) {
+  const t = byId('templates', id);
+  if (!t) return notFound();
+  const ids = tplExercises(t);
+  return `
+    <a class="back" href="#/exercises">‹ Übungen</a>
+    <h1>${esc(t.name)}</h1>
+    <div class="card form">
+      <label>Name<input id="tpl-name" type="text" value="${esc(t.name)}" autocomplete="off"></label>
+      <button class="btn secondary" data-action="rename-template" data-t="${t.id}">Name speichern</button>
+    </div>
+    <h2 class="section">Übungen in diesem Training</h2>
+    ${ids.length ? `<div class="list">${ids.map((eid, i) => `<div class="item tpl">
+      <a href="#/exercise/${eid}" class="grow">${i + 1}. ${esc(byId('exercises', eid).name)}</a>
+      <button class="icon" data-action="tpl-move" data-t="${t.id}" data-id="${eid}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
+      <button class="icon" data-action="tpl-move" data-t="${t.id}" data-id="${eid}" data-dir="1" ${i === ids.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
+      <button class="icon" data-action="tpl-remove" data-t="${t.id}" data-id="${eid}" aria-label="Entfernen">✕</button></div>`).join('')}</div>`
+      : '<p class="empty">Noch keine Übungen. Füge die erste hinzu.</p>'}
+    <button class="btn secondary" data-action="open-picker" data-kind="template" data-id="${t.id}">+ Übung hinzufügen</button>
+    ${ids.length && !S.workouts.some((w) => !w.endedAt)
+      ? `<button class="btn primary" data-action="start-workout" data-t="${t.id}">Dieses Training jetzt starten</button>` : ''}
+    <button class="btn text danger" data-action="delete-template" data-t="${t.id}">Training löschen</button>
+    ${ui.picker?.kind === 'template' && ui.picker.id === t.id ? pickerSheet('template', t.id, ids) : ''}`;
+}
+
+function startSheet() {
+  return `<div class="overlay" data-action="close-start"></div>
+  <div class="sheet">
+    <div class="sheet-head"><h2>Welches Training?</h2><button class="icon" data-action="close-start" aria-label="Schließen">✕</button></div>
+    <div class="sheet-body">
+      ${sortedTemplates().map((t) => `<button class="pick-item" data-action="start-workout" data-t="${t.id}">
+        <strong>${esc(t.name)}</strong><span class="muted small block">${esc(exNames(tplExercises(t)) || 'Noch keine Übungen')}</span></button>`).join('')}
+      <button class="pick-item" data-action="start-workout"><strong>Freies Training</strong><span class="muted small block">ohne Vorlage, Übungen selbst wählen</span></button>
+    </div>
+  </div>`;
 }
 
 function dayStatus(date) {
@@ -296,8 +340,10 @@ function viewHome() {
     ${backupBanner()}
     ${active
       ? `<a class="btn primary big" href="#/workout/${active.id}">Laufendes Training öffnen</a>`
-      : `<button class="btn primary big" data-action="start-workout">Training starten</button>
-         ${templateIds().length ? `<p class="muted small center">Standard-Training: ${templateIds().map((id) => esc(byId('exercises', id).name)).join(', ')}</p>` : ''}`}
+      : S.templates.length
+        ? '<button class="btn primary big" data-action="open-start">Training starten</button>'
+        : `<button class="btn primary big" data-action="start-workout">Training starten</button>
+           <p class="muted small center">Tipp: Unter „Übungen“ kannst du feste Trainings wie „Ganzkörper“ anlegen.</p>`}
     <div class="month-nav">
       <button class="icon" data-action="month" data-m="${prev}" aria-label="Vorheriger Monat">‹</button>
       <strong>${MONTHS[m - 1]} ${y}</strong>
@@ -308,7 +354,8 @@ function viewHome() {
       <span><i class="ring ok"></i>Ziel erreicht</span><span><i class="ring bad"></i>verfehlt</span>
       <span><i class="ring none"></i>kein Wert</span><span><i class="dot"></i>Training</span>
     </div>
-    <a class="btn secondary" href="#/day/${today}">Schritte & Gewicht für heute eintragen</a>`;
+    <a class="btn secondary" href="#/day/${today}">Schritte & Gewicht für heute eintragen</a>
+    ${ui.startSheet ? startSheet() : ''}`;
 }
 
 function viewDay(date) {
@@ -406,6 +453,7 @@ function render() {
   const [page, arg] = route();
   const views = {
     home: viewHome, workout: () => viewWorkout(arg), exercises: viewExercises, exercise: () => viewExercise(arg),
+    template: () => viewTemplate(arg),
     day: () => viewDay(arg), more: viewMore, shortcut: viewShortcut,
   };
   const keepScroll = location.hash === lastHash;
@@ -414,7 +462,7 @@ function render() {
   window.scrollTo(0, keepScroll ? y : 0);
   lastHash = location.hash;
 
-  const tab = { exercises: 'exercises', exercise: 'exercises', more: 'more', shortcut: 'more' }[page] || 'home';
+  const tab = { exercises: 'exercises', exercise: 'exercises', template: 'exercises', more: 'more', shortcut: 'more' }[page] || 'home';
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
 
   if (page === 'more') {
@@ -426,11 +474,16 @@ function render() {
 
 // ---------- Aktionen ----------
 const actions = {
-  async 'start-workout'() {
-    const w = { id: uuid(), date: todayKey(), startedAt: Date.now(), endedAt: null, exerciseIds: templateIds(), note: '' };
+  async 'start-workout'(el) {
+    const t = byId('templates', el.dataset.t);
+    const w = { id: uuid(), date: todayKey(), startedAt: Date.now(), endedAt: null,
+      templateId: t?.id ?? null, exerciseIds: tplExercises(t), note: '' };
+    ui.startSheet = false;
     await save('workouts', w);
     go(`#/workout/${w.id}`);
   },
+  'open-start'() { ui.startSheet = true; render(); },
+  'close-start'() { ui.startSheet = false; render(); },
   async 'backfill-workout'(el) {
     const date = el.dataset.date;
     const t = parseDate(date).getTime() + 12 * 3600000;
@@ -441,47 +494,75 @@ const actions = {
   back() {
     if (history.length > 1) history.back(); else go('#/home');
   },
-  async 'save-template'(el) {
-    await setSetting('template', [...byId('workouts', el.dataset.w).exerciseIds]);
-    toast('Als Standard-Training gespeichert');
-    render();
+  async 'new-template'() {
+    const name = prompt('Name des Trainings, z. B. Ganzkörper')?.trim();
+    if (!name) return;
+    const t = { id: uuid(), name, exerciseIds: [] };
+    await save('templates', t);
+    go(`#/template/${t.id}`);
   },
-  async 'tpl-toggle'(el) {
-    const id = el.dataset.id;
-    const tpl = templateIds();
-    const has = tpl.includes(id);
-    await setSetting('template', has ? tpl.filter((x) => x !== id) : [...tpl, id]);
-    toast(has ? 'Aus Standard-Training entfernt' : 'Zum Standard-Training hinzugefügt');
+  async 'rename-template'(el) {
+    const name = document.getElementById('tpl-name').value.trim();
+    if (!name) return toast('Bitte einen Namen eingeben');
+    const t = byId('templates', el.dataset.t);
+    t.name = name;
+    await save('templates', t);
+    toast('Gespeichert');
     render();
   },
   async 'tpl-move'(el) {
-    const tpl = templateIds();
-    const i = tpl.indexOf(el.dataset.id);
+    const t = byId('templates', el.dataset.t);
+    const ids = tplExercises(t);
+    const i = ids.indexOf(el.dataset.id);
     const j = i + Number(el.dataset.dir);
-    if (i < 0 || j < 0 || j >= tpl.length) return;
-    [tpl[i], tpl[j]] = [tpl[j], tpl[i]];
-    await setSetting('template', tpl);
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    t.exerciseIds = ids;
+    await save('templates', t);
     render();
   },
-  'open-picker'(el) { ui.picker = el.dataset.w; render(); },
+  async 'tpl-remove'(el) {
+    const t = byId('templates', el.dataset.t);
+    t.exerciseIds = t.exerciseIds.filter((id) => id !== el.dataset.id);
+    await save('templates', t);
+    render();
+  },
+  async 'delete-template'(el) {
+    const t = byId('templates', el.dataset.t);
+    if (!confirm(`Training „${t.name}“ löschen?\n\nDeine bisher geloggten Einheiten bleiben erhalten.`)) return;
+    await remove('templates', t);
+    go('#/exercises');
+  },
+  async 'update-template'(el) {
+    const w = byId('workouts', el.dataset.w);
+    const t = byId('templates', w.templateId);
+    t.exerciseIds = [...w.exerciseIds];
+    await save('templates', t);
+    toast(`„${t.name}“ aktualisiert`);
+    render();
+  },
+  async 'save-as-template'(el) {
+    const name = prompt('Name des Trainings, z. B. Ganzkörper')?.trim();
+    if (!name) return;
+    const w = byId('workouts', el.dataset.w);
+    const t = { id: uuid(), name, exerciseIds: [...w.exerciseIds] };
+    await save('templates', t);
+    w.templateId = t.id;
+    await save('workouts', w);
+    toast(`„${name}“ gespeichert`);
+    render();
+  },
+  'open-picker'(el) { ui.picker = { kind: el.dataset.kind, id: el.dataset.id }; render(); },
   'close-picker'() { ui.picker = null; render(); },
   async 'choose-exercise'(el) {
-    const w = byId('workouts', el.dataset.w);
-    w.exerciseIds = [...(w.exerciseIds || []), el.dataset.e];
-    ui.picker = null;
-    await save('workouts', w);
-    render();
+    await addToTarget(el.dataset.kind, el.dataset.id, el.dataset.e);
   },
   async 'create-and-add'(el) {
     const name = document.getElementById('new-ex-name').value.trim();
     if (!name) return toast('Bitte einen Namen eingeben');
     const e = { id: uuid(), name, muscleGroup: document.getElementById('new-ex-group').value, note: '', archived: false };
     await save('exercises', e);
-    const w = byId('workouts', el.dataset.w);
-    w.exerciseIds = [...(w.exerciseIds || []), e.id];
-    ui.picker = null;
-    await save('workouts', w);
-    render();
+    await addToTarget(el.dataset.kind, el.dataset.id, e.id);
   },
   async 'remove-exercise'(el) {
     const w = byId('workouts', el.dataset.w);
@@ -558,6 +639,10 @@ const actions = {
       w.exerciseIds = w.exerciseIds.filter((id) => id !== e.id);
       await save('workouts', w);
     }
+    for (const t of S.templates.filter((x) => x.exerciseIds.includes(e.id))) {
+      t.exerciseIds = t.exerciseIds.filter((id) => id !== e.id);
+      await save('templates', t);
+    }
     await remove('exercises', e);
     go('#/exercises');
   },
@@ -586,7 +671,7 @@ const actions = {
   },
   'export-json'() {
     const data = { app: 'fitness', schema: 1, exportedAt: new Date().toISOString(), data: {
-      exercises: S.exercises, workouts: S.workouts, sets: S.sets, dailyValues: S.dailyValues,
+      exercises: S.exercises, workouts: S.workouts, sets: S.sets, dailyValues: S.dailyValues, templates: S.templates,
       settings: Object.entries(S.settings).map(([key, value]) => ({ key, value })),
     } };
     shareFile(`fitness-backup-${todayKey()}.json`, JSON.stringify(data, null, 1), 'application/json')
@@ -605,6 +690,16 @@ const actions = {
     shareFile(`fitness-trainings-${todayKey()}.csv`, csv, 'text/csv');
   },
 };
+
+// Übung an ein laufendes Training oder eine Vorlage anhängen
+async function addToTarget(kind, id, exerciseId) {
+  const store = kind === 'template' ? 'templates' : 'workouts';
+  const target = byId(store, id);
+  target.exerciseIds = [...(target.exerciseIds || []), exerciseId];
+  ui.picker = null;
+  await save(store, target);
+  render();
+}
 
 async function shareFile(name, text, type) {
   const file = new File([text], name, { type });
@@ -640,7 +735,7 @@ async function importBackup(file) {
   }
   const when = parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString('de-DE') : 'unbekannt';
   if (!confirm(`Backup vom ${when} mit ${d.workouts.length} Trainings laden?\n\nAlle aktuellen Daten in der App werden dadurch ersetzt.`)) return;
-  await db.replaceAll({ ...d, settings: Array.isArray(d.settings) ? d.settings : [] });
+  await db.replaceAll({ ...d, settings: Array.isArray(d.settings) ? d.settings : [], templates: Array.isArray(d.templates) ? d.templates : [] });
   await load();
   toast('Backup wiederhergestellt');
   render();
@@ -684,6 +779,7 @@ document.addEventListener('focusin', (ev) => {
 // Ein nachgetragenes Training ohne Sätze wird beim Verlassen wieder entfernt.
 window.addEventListener('hashchange', async (ev) => {
   ui.picker = null;
+  ui.startSheet = false;
   const left = new URL(ev.oldURL).hash.match(/^#\/workout\/(.+)$/);
   const w = left && byId('workouts', decodeURIComponent(left[1]));
   if (w && w.endedAt && !setsOf(w.id).length && !location.hash.startsWith(`#/workout/${w.id}`)) {

@@ -1,9 +1,9 @@
 // Kleiner Wrapper um IndexedDB, den lokalen Speicher im Browser.
 // Schema-Version erhöhen und in onupgradeneeded migrieren, wenn sich das Datenmodell ändert.
 const DB_NAME = 'fitness';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
-export const STORES = ['exercises', 'workouts', 'sets', 'dailyValues', 'settings'];
+export const STORES = ['exercises', 'workouts', 'sets', 'dailyValues', 'settings', 'templates'];
 
 let dbPromise;
 
@@ -22,9 +22,19 @@ function openDb() {
           db.createObjectStore('dailyValues', { keyPath: ['date', 'metricKey'] });
           db.createObjectStore('settings', { keyPath: 'key' });
         }
+        if (e.oldVersion < 2) {
+          // Trainings-Vorlagen wie „Ganzkörper“: Name + feste Übungsliste
+          db.createObjectStore('templates', { keyPath: 'id' });
+        }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
       req.onerror = () => reject(req.error);
+      // Eine ältere Version der App ist noch offen und hält die Datenbank fest.
+      req.onblocked = () => reject(new Error('Die App ist noch in einem anderen Fenster offen. Bitte die App ganz schließen und neu öffnen.'));
     });
   }
   return dbPromise;
