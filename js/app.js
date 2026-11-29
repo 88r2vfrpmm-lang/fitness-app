@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -187,10 +187,22 @@ function exerciseCard(w, eid) {
   const cur = setsOf(w.id, eid);
   const prev = previousSets(w, eid);
   const pre = prefill(cur, prev.sets);
+  const name = esc(e?.name || 'Gelöschte Übung');
+  // Abgeschlossene Übung: kompakte Zusammenfassung, antippen öffnet sie wieder.
+  if ((w.doneIds || []).includes(eid) && cur.length) {
+    return `<section class="card ex done">
+      <div class="ex-head">
+        <div><h2>${name}</h2><p class="hint">${cur.length} ${cur.length === 1 ? 'Satz' : 'Sätze'}: ${cur.map(fmtSet).join(' · ')}</p></div>
+        <button class="done-btn on" data-action="toggle-done" data-w="${w.id}" data-e="${eid}" aria-label="Übung wieder öffnen">✓</button>
+      </div>
+    </section>`;
+  }
   return `<section class="card ex">
     <div class="ex-head">
-      <a href="#/exercise/${eid}"><h2>${esc(e?.name || 'Gelöschte Übung')}</h2></a>
-      ${cur.length ? '' : `<button class="icon" data-action="remove-exercise" data-w="${w.id}" data-e="${eid}" aria-label="Übung entfernen">✕</button>`}
+      <a href="#/exercise/${eid}"><h2>${name}</h2></a>
+      ${cur.length
+        ? `<button class="done-btn" data-action="toggle-done" data-w="${w.id}" data-e="${eid}">✓ Fertig</button>`
+        : `<button class="icon" data-action="remove-exercise" data-w="${w.id}" data-e="${eid}" aria-label="Übung entfernen">✕</button>`}
     </div>
     ${prev.sets.length ? `<p class="hint">Letztes Mal (${fmtDateShort(prev.date)}): ${prev.sets.map(fmtSet).join(' · ')}</p>` : ''}
     ${cur.length ? `<ol class="sets">${cur.map((s, i) => `<li>
@@ -362,8 +374,8 @@ function viewHome() {
     const k = `${month}-${pad(d)}`;
     const status = dayStatus(k);
     const trained = workoutsOn(k).some((w) => setsOf(w.id).length);
-    cells += `<a class="day ${status}${k === today ? ' is-today' : ''}" href="#/day/${k}">
-      <span class="num">${d}</span>${trained ? '<span class="dot"></span>' : ''}</a>`;
+    cells += `<a class="day ${status}${k === today ? ' is-today' : ''}${trained ? ' trained' : ''}" href="#/day/${k}">
+      <span class="num">${d}</span></a>`;
   }
   const prev = dateKey(new Date(y, m - 2, 1)).slice(0, 7);
   const next = dateKey(new Date(y, m, 1)).slice(0, 7);
@@ -384,7 +396,7 @@ function viewHome() {
     <div class="cal">${WEEKDAYS.map((w) => `<span class="wd">${w}</span>`).join('')}${cells}</div>
     <div class="legend">
       <span><i class="ring ok"></i>Ziel erreicht</span><span><i class="ring bad"></i>verfehlt</span>
-      <span><i class="dot"></i>Training</span>
+      <span><i class="tday">1</i>Training</span>
     </div>
     <button class="btn secondary" data-action="import-steps">Schritte vom iPhone übernehmen</button>
     ${ui.pasteBox ? `<div class="card form">
@@ -639,6 +651,20 @@ const actions = {
     const e = { id: uuid(), name, muscleGroup: document.getElementById('new-ex-group').value, note: '', archived: false };
     await save('exercises', e);
     await addToTarget(el.dataset.kind, el.dataset.id, e.id);
+  },
+  async 'toggle-done'(el) {
+    const w = byId('workouts', el.dataset.w);
+    const id = el.dataset.e;
+    const done = new Set(w.doneIds || []);
+    const nowDone = !done.has(id);
+    if (nowDone) done.add(id); else done.delete(id);
+    w.doneIds = [...done];
+    await save('workouts', w);
+    if (nowDone) {
+      if (navigator.vibrate) navigator.vibrate(15);
+      toast(`${byId('exercises', id)?.name ?? 'Übung'} gespeichert ✓`);
+    }
+    render();
   },
   async 'remove-exercise'(el) {
     const w = byId('workouts', el.dataset.w);
