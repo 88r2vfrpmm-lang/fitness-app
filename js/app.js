@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.7.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -15,6 +15,9 @@ const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 // ---------- Zustand ----------
 // Alle Daten liegen zusätzlich im Speicher; jede Änderung wird sofort in IndexedDB geschrieben.
 const S = { exercises: [], workouts: [], sets: [], dailyValues: [], templates: [], settings: {} };
+// Name des Kurzbefehls, den der Button „Schritte vom iPhone holen“ startet.
+const SHORTCUT_NAME = 'Schritte Monat';
+
 const ui = { picker: null, startSheet: false, pasteBox: false, month: null };
 
 async function load() {
@@ -411,7 +414,11 @@ function viewHome() {
       <span><i class="ring ok"></i>Ziel erreicht</span><span><i class="ring bad"></i>verfehlt</span>
       <span><i class="tday">1</i>Training</span>
     </div>
-    <button class="btn secondary" data-action="import-steps">Schritte vom iPhone übernehmen</button>
+    ${awaitingPaste()
+      ? `<button class="btn primary big" data-action="import-steps">📋 Jetzt einsetzen</button>
+         <button class="btn text" data-action="run-shortcut">Kurzbefehl nochmal starten</button>`
+      : `<button class="btn secondary" data-action="run-shortcut">🔄 Schritte vom iPhone holen</button>
+         <button class="btn text" data-action="import-steps">Kurzbefehl schon ausgeführt? Einsetzen</button>`}
     ${ui.pasteBox ? `<div class="card form">
       <label>Text vom Kurzbefehl hier einfügen (lange tippen → Einsetzen)<textarea id="paste-steps" rows="4"></textarea></label>
       <button class="btn primary" data-action="import-steps-text">Übernehmen</button></div>` : ''}
@@ -496,10 +503,11 @@ function viewShortcut() {
       <li>Oben auf den Namen tippen → <strong>Umbenennen</strong> → „Schritte heute“. Dann <strong>Fertig</strong>.</li>
       <li><strong>Health-Zugriff erlauben:</strong> Öffne die <strong>Health</strong>-App → oben rechts dein <strong>Profilbild</strong> → <strong>Apps</strong> → <strong>Kurzbefehle</strong> → <strong>Schritte</strong> einschalten. Ohne das liefert der Kurzbefehl immer 0.</li>
     </ol>
-    <p class="muted"><strong>So nutzt du es:</strong> Kurzbefehl „Schritte heute“ antippen (beim ersten Mal Health-Zugriff erlauben) → Fitness-App öffnen → <strong>Home → „Schritte vom iPhone übernehmen“</strong> → bei der Frage von iOS <strong>„Einsetzen“</strong> erlauben.</p>
+    <p class="muted"><strong>So nutzt du es:</strong> Kurzbefehl „Schritte heute“ antippen (beim ersten Mal Health-Zugriff erlauben) → Fitness-App öffnen → <strong>Home → „Kurzbefehl schon ausgeführt? Einsetzen“</strong> → bei der Frage von iOS <strong>„Einsetzen“</strong> erlauben.</p>
     <p class="muted small">Tipp: Lege den Kurzbefehl als Widget oder Icon neben die Fitness-App (im Kurzbefehl unten auf ⓘ → Zum Home-Bildschirm). Am besten abends ausführen, dann stimmt die Tageszahl. Vergangene Tage trägst du im Kalender von Hand ein.</p>
     <h2 class="section">2. Schritte des ganzen Monats (optional)</h2>
-    <p class="muted">Füllt alle Tage des aktuellen Monats, für die noch <strong>kein</strong> Wert eingetragen ist (die 4000er-Platzhalter im November werden dabei ersetzt). Vorhandene Werte und Tage in der Zukunft bleiben unverändert. Gleicher Button in der App: „Schritte vom iPhone übernehmen“.</p>
+    <p class="muted">Füllt alle Tage des aktuellen Monats, für die noch <strong>kein</strong> Wert eingetragen ist (die 4000er-Platzhalter im November werden dabei ersetzt). Vorhandene Werte und Tage in der Zukunft bleiben unverändert.</p>
+    <p class="muted"><strong>So nutzt du es:</strong> Home → <strong>„🔄 Schritte vom iPhone holen“</strong>. Der Kurzbefehl läuft, dann oben links auf <strong>„◀ Fitness“</strong> tippen → <strong>„📋 Jetzt einsetzen“</strong> → bei iOS <strong>„Einsetzen“</strong>. Wichtig: Der Kurzbefehl muss genau <strong>„Schritte Monat“</strong> heißen.</p>
     <ol class="steps">
       <li>Neuer Kurzbefehl (<strong>+</strong>), Name <strong>„Schritte Monat“</strong>.</li>
       <li><strong>Health-Messungen suchen</strong> hinzufügen. Typ <strong>Schritte</strong>. Beim Filter auf <strong>„ist heute“</strong> tippen und auf <strong>„ist in den letzten“</strong> ändern, Zahl <strong>31</strong>, Einheit <strong>Tage</strong>. Darunter <strong>Gruppieren nach</strong> → <strong>Tag</strong>.</li>
@@ -578,6 +586,12 @@ const actions = {
     ui.startSheet = false;
     await save('workouts', w);
     go(`#/workout/${w.id}`);
+  },
+  'run-shortcut'() {
+    // Startet den Kurzbefehl in der Kurzbefehle-App. Zurück geht es oben links über „◀ Fitness“.
+    localStorage.setItem('awaitPaste', String(Date.now()));
+    render();
+    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}`;
   },
   async 'import-steps'() {
     let text = '';
@@ -874,6 +888,7 @@ function parseSteps(text) {
 }
 
 async function importSteps(text) {
+  localStorage.removeItem('awaitPaste');
   const entries = parseSteps(text || '');
   if (!entries.length) {
     ui.pasteBox = true;
@@ -897,12 +912,10 @@ async function importSteps(text) {
     };
     todo = entries.filter((e) => e.date.startsWith(month) && e.date <= todayKey() && isEmpty(e.date));
     if (!todo.length) {
-      return alert(`Nichts zu übernehmen: Alle Tage im ${MONTHS[Number(month.slice(5)) - 1]} bis heute haben schon einen Schritte-Wert.`);
+      render();
+      return toast('Schon aktuell – alle Tage haben einen Wert');
     }
   }
-  const list = todo.map((e) => `${fmtDateShort(e.date)}: ${fmtNum(e.steps)}`).join('\n');
-  const skipped = entries.length - todo.length;
-  if (!confirm(`${todo.length} ${todo.length === 1 ? 'Tag' : 'Tage'} übernehmen?\n\n${list}${skipped ? `\n\n${skipped} Tage mit vorhandenem Wert oder aus einem anderen Monat bleiben unverändert.` : ''}`)) return;
   for (const { date, steps } of todo) {
     await save('dailyValues', { date, metricKey: 'steps', value: steps, source: 'shortcut' });
   }
@@ -1003,6 +1016,16 @@ window.addEventListener('hashchange', async (ev) => {
     }
   }
   render();
+});
+
+// Nach dem Start des Kurzbefehls 10 Minuten lang „Jetzt einsetzen“ als Hauptknopf zeigen.
+function awaitingPaste() {
+  return Date.now() - Number(localStorage.getItem('awaitPaste') || 0) < 10 * 60 * 1000;
+}
+
+// Zurück aus der Kurzbefehle-App: Ansicht auffrischen, damit „Jetzt einsetzen“ erscheint.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') render();
 });
 
 // ---------- Start ----------
