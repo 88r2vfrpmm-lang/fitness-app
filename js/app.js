@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.10.1';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -341,6 +341,7 @@ function viewExercise(id) {
       <label>Notiz<textarea id="ex-note" rows="2" placeholder="z. B. Sitzhöhe 4">${esc(e.note)}</textarea></label>
       <button class="btn primary" data-action="save-exercise" data-id="${id}">Speichern</button>
     </div>
+    <p class="note">Pause nach jedem Satz: 3:00 bei Beinen, 2:30 bei Rücken und Brust, sonst 2:00.${isNew ? '' : ` Für diese Übung: <strong>${fmtDuration(REST_BY_GROUP[e.muscleGroup] ?? REST_DEFAULT)}</strong>.`}</p>
     ${history}
     ${isNew ? '' : `<div class="footer-actions">
       <button class="btn text" data-action="toggle-archive" data-id="${id}">${e.archived ? 'Aus dem Archiv holen' : 'Übung archivieren'}</button>
@@ -818,7 +819,7 @@ const actions = {
     await save('sets', { id: uuid(), workoutId, exerciseId, order, weight: weight ?? 0, reps, isWarmup: false });
     if (navigator.vibrate) navigator.vibrate(10);
     render();
-    if (!byId('workouts', workoutId).endedAt) startRest(workoutId);
+    if (!byId('workouts', workoutId).endedAt) startRest(workoutId, exerciseId);
   },
   async 'delete-set'(el) {
     const s = byId('sets', el.dataset.id);
@@ -1124,14 +1125,20 @@ function awaitingPaste() {
 }
 
 // ---------- Pausentimer ----------
-// Nach jedem gespeicherten Satz im laufenden Training startet eine Pause von 2:30.
-// Das Ende wird gespeichert, damit der Timer auch nach App-Wechsel stimmt.
-const REST_SECONDS = 150;
+// Nach jedem gespeicherten Satz im laufenden Training startet eine Pause.
+// Die Länge hängt von der Muskelgruppe der Übung ab (Sekunden):
+const REST_BY_GROUP = { Beine: 180, Rücken: 150, Brust: 150 };
+const REST_DEFAULT = 120;
+const restSeconds = (exerciseId) => REST_BY_GROUP[byId('exercises', exerciseId)?.muscleGroup] ?? REST_DEFAULT;
+const fmtDuration = (sec) => `${Math.floor(sec / 60)}:${pad(sec % 60)}`;
+// Ende und Länge werden gespeichert, damit der Timer auch nach App-Wechsel stimmt.
 let restTick = null;
 let audioCtx = null;
 
-function startRest(workoutId) {
-  localStorage.setItem('restEnd', String(Date.now() + REST_SECONDS * 1000));
+function startRest(workoutId, exerciseId) {
+  const sec = restSeconds(exerciseId);
+  localStorage.setItem('restEnd', String(Date.now() + sec * 1000));
+  localStorage.setItem('restTotal', String(sec));
   localStorage.setItem('restWorkout', workoutId);
   unlockAudio();
   updateRest();
@@ -1139,6 +1146,7 @@ function startRest(workoutId) {
 
 function stopRest() {
   localStorage.removeItem('restEnd');
+  localStorage.removeItem('restTotal');
   localStorage.removeItem('restWorkout');
   updateRest();
 }
@@ -1156,6 +1164,7 @@ function updateRest() {
     document.body.classList.remove('rest-on');
     if (end) {
       localStorage.removeItem('restEnd');
+      localStorage.removeItem('restTotal');
       localStorage.removeItem('restWorkout');
       // Nur melden, wenn die Pause gerade eben abgelaufen ist (nicht nach langer Abwesenheit)
       if (w && !w.endedAt && left > -5) { beep(); toast('Pause vorbei – nächster Satz'); }
@@ -1165,8 +1174,9 @@ function updateRest() {
   bar.hidden = false;
   document.body.classList.add('rest-on');
   bar.querySelector('.rest-info').href = `#/workout/${w.id}`;
-  bar.querySelector('.rest-time').textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
-  bar.querySelector('.rest-fill').style.width = `${Math.min(100, ((end - Date.now()) / (REST_SECONDS * 1000)) * 100)}%`;
+  const total = Number(localStorage.getItem('restTotal')) || REST_DEFAULT;
+  bar.querySelector('.rest-time').textContent = fmtDuration(left);
+  bar.querySelector('.rest-fill').style.width = `${Math.min(100, ((end - Date.now()) / (total * 1000)) * 100)}%`;
   if (!restTick) restTick = setInterval(updateRest, 250);
 }
 
