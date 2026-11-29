@@ -1,6 +1,6 @@
 import * as db from './db.js';
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.1.0';
 const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po', 'Bauch', 'Ganzkörper', 'Sonstiges'];
 const SAMPLE_EXERCISES = [
   ['Bankdrücken', 'Brust'], ['Schrägbankdrücken Kurzhantel', 'Brust'],
@@ -81,6 +81,8 @@ function parseNum(str) {
 
 const byId = (store, id) => S[store].find((x) => x.id === id);
 const stepGoal = () => S.settings.stepGoal ?? 4000;
+// Standard-Training: feste Übungsliste, mit der jedes neue Training startet.
+const templateIds = () => (S.settings.template || []).filter((id) => byId('exercises', id) && !byId('exercises', id).archived);
 const dailyValue = (date, key) => S.dailyValues.find((v) => v.date === date && v.metricKey === key)?.value ?? null;
 const workoutsOn = (date) => S.workouts.filter((w) => w.date === date).sort((a, b) => a.startedAt - b.startedAt);
 const setsOf = (workoutId, exerciseId) => S.sets
@@ -118,20 +120,6 @@ function toast(msg) {
 const go = (hash) => { location.hash = hash; };
 
 // ---------- Ansichten ----------
-function viewTraining() {
-  const active = S.workouts.find((w) => !w.endedAt);
-  const past = S.workouts.filter((w) => w.endedAt).sort((a, b) => b.startedAt - a.startedAt).slice(0, 30);
-  return `
-    <h1>Training</h1>
-    ${backupBanner()}
-    ${active
-      ? `<a class="btn primary big" href="#/workout/${active.id}">Laufendes Training öffnen</a>`
-      : `<button class="btn primary big" data-action="start-workout">Training starten</button>`}
-    <h2 class="section">Letzte Trainings</h2>
-    ${past.length ? `<div class="list">${past.map(workoutItem).join('')}</div>`
-      : '<p class="empty">Noch keine abgeschlossenen Trainings.</p>'}`;
-}
-
 function workoutItem(w) {
   const sets = setsOf(w.id);
   const names = (w.exerciseIds || []).map((id) => byId('exercises', id)?.name).filter(Boolean);
@@ -159,11 +147,13 @@ function viewWorkout(id) {
     duration = ` · ${Math.round((w.endedAt - w.startedAt) / 60000)} Min.`;
   }
   return `
-    <a class="back" href="#/training">‹ Training</a>
+    <a class="back" href="#/home" data-action="back">‹ Zurück</a>
     <h1>${active ? 'Training läuft' : 'Training'}</h1>
     <p class="muted">${esc(fmtDateLong(w.date))}${duration}</p>
-    ${cards || '<p class="empty">Noch keine Übung. Füge die erste hinzu.</p>'}
+    ${cards || `<p class="empty">Noch keine Übung. Füge die erste hinzu.${templateIds().length ? '' : '<br>Tipp: Speichere danach deine Übungen als Standard-Training, dann sind sie beim nächsten Mal schon da.'}</p>`}
     <button class="btn secondary" data-action="open-picker" data-w="${w.id}">+ Übung hinzufügen</button>
+    ${(w.exerciseIds || []).length && (w.exerciseIds || []).join() !== templateIds().join()
+      ? `<button class="btn text" data-action="save-template" data-w="${w.id}">Diese Übungen als Standard-Training speichern</button>` : ''}
     ${active
       ? `<button class="btn primary" data-action="finish-workout" data-w="${w.id}">Training beenden</button>
          <button class="btn text danger" data-action="delete-workout" data-w="${w.id}">Training verwerfen</button>`
@@ -221,9 +211,19 @@ function viewExercises() {
   const groups = MUSCLE_GROUPS.map((g) => [g, active.filter((e) => e.muscleGroup === g).sort((a, b) => a.name.localeCompare(b.name, 'de'))])
     .filter(([, l]) => l.length);
   const item = (e) => `<a class="item" href="#/exercise/${e.id}"><span>${esc(e.name)}</span><span class="muted">›</span></a>`;
+  const tpl = templateIds();
+  const tplSection = `<h2 class="section">Standard-Training</h2>
+    ${tpl.length ? `<div class="list">${tpl.map((id, i) => `<div class="item tpl">
+      <a href="#/exercise/${id}" class="grow">${i + 1}. ${esc(byId('exercises', id).name)}</a>
+      <button class="icon" data-action="tpl-move" data-id="${id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
+      <button class="icon" data-action="tpl-move" data-id="${id}" data-dir="1" ${i === tpl.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
+      <button class="icon" data-action="tpl-toggle" data-id="${id}" aria-label="Entfernen">✕</button></div>`).join('')}</div>
+      <p class="muted small">Mit diesen Übungen startet jedes neue Training.</p>`
+      : '<p class="muted small">Noch leer. Öffne eine Übung und tippe auf „Zum Standard-Training hinzufügen“.</p>'}`;
   return `
     <h1>Übungen</h1>
     <a class="btn primary" href="#/exercise/new">+ Neue Übung</a>
+    ${S.exercises.length ? tplSection : ''}
     ${!S.exercises.length ? `<p class="empty">Dein Katalog ist leer.</p>
       <button class="btn secondary" data-action="seed-exercises">${SAMPLE_EXERCISES.length} Beispielübungen anlegen</button>` : ''}
     ${groups.map(([g, l]) => `<h2 class="section">${g}</h2><div class="list">${l.map(item).join('')}</div>`).join('')}
@@ -258,6 +258,7 @@ function viewExercise(id) {
       <button class="btn primary" data-action="save-exercise" data-id="${id}">Speichern</button>
     </div>
     ${isNew ? '' : `
+      ${e.archived ? '' : `<button class="btn secondary" data-action="tpl-toggle" data-id="${id}">${templateIds().includes(id) ? 'Aus Standard-Training entfernen' : 'Zum Standard-Training hinzufügen'}</button>`}
       <button class="btn secondary" data-action="toggle-archive" data-id="${id}">${e.archived ? 'Wiederherstellen' : 'Archivieren'}</button>
       ${hasSets ? '' : `<button class="btn text danger" data-action="delete-exercise" data-id="${id}">Übung löschen</button>`}`}
     ${history}`;
@@ -272,8 +273,9 @@ function dayStatus(date) {
   return steps == null ? 'none' : 'bad';
 }
 
-function viewCalendar() {
+function viewHome() {
   const today = todayKey();
+  const active = S.workouts.find((w) => !w.endedAt);
   const month = ui.month || today.slice(0, 7);
   const [y, m] = month.split('-').map(Number);
   const first = new Date(y, m - 1, 1);
@@ -294,7 +296,12 @@ function viewCalendar() {
   const prev = dateKey(new Date(y, m - 2, 1)).slice(0, 7);
   const next = dateKey(new Date(y, m, 1)).slice(0, 7);
   return `
-    <h1>Kalender</h1>
+    <h1>Home</h1>
+    ${backupBanner()}
+    ${active
+      ? `<a class="btn primary big" href="#/workout/${active.id}">Laufendes Training öffnen</a>`
+      : `<button class="btn primary big" data-action="start-workout">Training starten</button>
+         ${templateIds().length ? `<p class="muted small center">Standard-Training: ${templateIds().map((id) => esc(byId('exercises', id).name)).join(', ')}</p>` : ''}`}
     <div class="month-nav">
       <button class="icon" data-action="month" data-m="${prev}" aria-label="Vorheriger Monat">‹</button>
       <strong>${MONTHS[m - 1]} ${y}</strong>
@@ -306,7 +313,7 @@ function viewCalendar() {
       <span><i class="ring none"></i>kein Wert</span><span><i class="dot"></i>Training</span>
     </div>
     <p class="muted">${trainings} ${trainings === 1 ? "Training" : "Trainings"} · Schrittziel an ${ok} von ${counted} eingetragenen Tagen erreicht</p>
-    <a class="btn primary" href="#/day/${today}">Heute eintragen</a>`;
+    <a class="btn secondary" href="#/day/${today}">Schritte & Gewicht für heute eintragen</a>`;
 }
 
 function viewDay(date) {
@@ -324,7 +331,7 @@ function viewDay(date) {
     future: '',
   }[status];
   return `
-    <a class="back" href="#/calendar">‹ Kalender</a>
+    <a class="back" href="#/home">‹ Home</a>
     <div class="day-nav">
       <a class="icon" href="#/day/${addDays(date, -1)}" aria-label="Vortag">‹</a>
       <h1>${esc(parseDate(date).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long' }))}</h1>
@@ -388,7 +395,7 @@ function viewShortcut() {
 }
 
 function notFound() {
-  return '<a class="back" href="#/training">‹ Zurück</a><h1>Nicht gefunden</h1><p class="empty">Diesen Eintrag gibt es nicht mehr.</p>';
+  return '<a class="back" href="#/home">‹ Home</a><h1>Nicht gefunden</h1><p class="empty">Diesen Eintrag gibt es nicht mehr.</p>';
 }
 
 // ---------- Rendern ----------
@@ -396,23 +403,23 @@ const app = document.getElementById('app');
 let lastHash = null;
 
 function route() {
-  const parts = (location.hash || '#/training').replace(/^#\/?/, '').split('/');
-  return [parts[0] || 'training', decodeURIComponent(parts[1] || '')];
+  const parts = (location.hash || '#/home').replace(/^#\/?/, '').split('/');
+  return [parts[0] || 'home', decodeURIComponent(parts[1] || '')];
 }
 
 function render() {
   const [page, arg] = route();
   const views = {
-    training: viewTraining, workout: () => viewWorkout(arg), exercises: viewExercises, exercise: () => viewExercise(arg),
-    calendar: viewCalendar, day: () => viewDay(arg), more: viewMore, shortcut: viewShortcut,
+    home: viewHome, workout: () => viewWorkout(arg), exercises: viewExercises, exercise: () => viewExercise(arg),
+    day: () => viewDay(arg), more: viewMore, shortcut: viewShortcut,
   };
   const keepScroll = location.hash === lastHash;
   const y = window.scrollY;
-  app.innerHTML = (views[page] || viewTraining)();
+  app.innerHTML = (views[page] || viewHome)();
   window.scrollTo(0, keepScroll ? y : 0);
   lastHash = location.hash;
 
-  const tab = { workout: 'training', exercise: 'exercises', day: 'calendar', shortcut: 'more' }[page] || page;
+  const tab = { exercises: 'exercises', exercise: 'exercises', more: 'more', shortcut: 'more' }[page] || 'home';
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
 
   if (page === 'more') {
@@ -425,7 +432,7 @@ function render() {
 // ---------- Aktionen ----------
 const actions = {
   async 'start-workout'() {
-    const w = { id: uuid(), date: todayKey(), startedAt: Date.now(), endedAt: null, exerciseIds: [], note: '' };
+    const w = { id: uuid(), date: todayKey(), startedAt: Date.now(), endedAt: null, exerciseIds: templateIds(), note: '' };
     await save('workouts', w);
     go(`#/workout/${w.id}`);
   },
@@ -435,6 +442,31 @@ const actions = {
     const w = { id: uuid(), date, startedAt: t, endedAt: t, backfilled: true, exerciseIds: [], note: '' };
     await save('workouts', w);
     go(`#/workout/${w.id}`);
+  },
+  back() {
+    if (history.length > 1) history.back(); else go('#/home');
+  },
+  async 'save-template'(el) {
+    await setSetting('template', [...byId('workouts', el.dataset.w).exerciseIds]);
+    toast('Als Standard-Training gespeichert');
+    render();
+  },
+  async 'tpl-toggle'(el) {
+    const id = el.dataset.id;
+    const tpl = templateIds();
+    const has = tpl.includes(id);
+    await setSetting('template', has ? tpl.filter((x) => x !== id) : [...tpl, id]);
+    toast(has ? 'Aus Standard-Training entfernt' : 'Zum Standard-Training hinzugefügt');
+    render();
+  },
+  async 'tpl-move'(el) {
+    const tpl = templateIds();
+    const i = tpl.indexOf(el.dataset.id);
+    const j = i + Number(el.dataset.dir);
+    if (i < 0 || j < 0 || j >= tpl.length) return;
+    [tpl[i], tpl[j]] = [tpl[j], tpl[i]];
+    await setSetting('template', tpl);
+    render();
   },
   'open-picker'(el) { ui.picker = el.dataset.w; render(); },
   'close-picker'() { ui.picker = null; render(); },
@@ -484,12 +516,14 @@ const actions = {
     if (!setsOf(w.id).length) {
       if (!confirm('Noch keine Sätze erfasst. Training verwerfen?')) return;
       await remove('workouts', w);
-      return go('#/training');
+      return go('#/home');
     }
+    // Übungen ohne Sätze (heute ausgelassen) nicht im gespeicherten Training behalten
+    w.exerciseIds = (w.exerciseIds || []).filter((eid) => setsOf(w.id, eid).length);
     w.endedAt = Date.now();
     await save('workouts', w);
     toast('Training gespeichert');
-    go('#/training');
+    go('#/home');
   },
   async 'delete-workout'(el) {
     const w = byId('workouts', el.dataset.w);
@@ -497,7 +531,7 @@ const actions = {
     if (n && !confirm(`Training mit ${n} Sätzen endgültig löschen?`)) return;
     for (const s of setsOf(w.id)) await remove('sets', s);
     await remove('workouts', w);
-    go('#/training');
+    go('#/home');
   },
   async 'seed-exercises'() {
     for (const [name, muscleGroup] of SAMPLE_EXERCISES) {

@@ -159,7 +159,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 /* Navigation */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(3, 1fr);
   background: var(--bg); background: color-mix(in srgb, var(--bg) 95%, transparent); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
@@ -179,3 +179,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
   transition: opacity .2s, transform .2s; z-index: 30;
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.center { text-align: center; }
+.item.tpl { gap: 0; padding-right: 4px; }
+.item.tpl .grow { flex: 1; padding: 6px 0; }
+.icon:disabled { opacity: .25; }
